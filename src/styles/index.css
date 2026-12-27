@@ -1,0 +1,21 @@
+/*
+ * One stylesheet: Tailwind, the design system's tokens, then the component library's token theme.
+ * The tokens (`--ds-*`) are applied to a `[data-ds-system][data-ds-mode]` element (see src/main.tsx).
+ */
+@import 'tailwindcss';
+@import '@brewflocktechnologies-ui/design-tokens/css/all.css';
+@import '@brewflocktechnologies-ui/react-components/styles.css';
+@source '../../node_modules/@brewflocktechnologies-ui/react-components/dist';
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--ds-color-surface-canvas);
+  color: var(--ds-color-foreground-1);
+  font-family: var(--ds-font-family-base);
+}

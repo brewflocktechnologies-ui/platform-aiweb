@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+.env
+.env.local
+*.local
+*.log
+.scannerwork
+sonar-project.local.properties
+.vite

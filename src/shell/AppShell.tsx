@@ -1,89 +1,159 @@
-import { Bot, Building2, LogOut, Moon, Sun } from 'lucide-react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { useLocation, useNavigate, NavLink, Outlet } from 'react-router';
 import {
   Button,
   DashboardLayout,
+  Select,
   Sidebar,
+  ToastProvider,
+  Toaster,
   Topbar,
   type SidebarSection,
 } from '@brewflocktechnologies-ui/react-components';
+import logo from '../assets/images/brewflock-logo.png';
 import { useAuth } from '../auth.tsx';
+import {
+  IconLogout,
+  IconNavAiAgents,
+  IconNavAuditTrail,
+  IconNavChannels,
+  IconNavGlobe,
+  IconNavOrganizations,
+  IconNavTenants,
+  IconNavUsers,
+  IconNavWorkspaces,
+  IconThemeMoon,
+  IconThemeSun,
+} from '../icons.tsx';
+import { selectedTenant, update, useStore } from '../mock/store.ts';
 import { setMode, useMode } from '../theme.ts';
+import { navEntries, subScreens } from './nav.ts';
 
-const icon = { 'aria-hidden': true, size: 16 } as const;
+const icons: Record<string, React.ReactNode> = {
+  '/tenants': <IconNavTenants />,
+  '/channels': <IconNavChannels />,
+  '/orgs': <IconNavOrganizations />,
+  '/workspaces': <IconNavWorkspaces />,
+  '/tenant-channels': <IconNavGlobe />,
+  '/users': <IconNavUsers />,
+  '/ai-agents': <IconNavAiAgents />,
+  '/audit': <IconNavAuditTrail />,
+};
 
-const pages = [
-  { path: '/tenants', label: 'Tenants', icon: <Building2 {...icon} /> },
-  { path: '/agents', label: 'AI agents', icon: <Bot {...icon} /> },
-] as const;
+function BrandLogo() {
+  return <img src={logo} alt="" className="size-full rounded-xs object-contain" />;
+}
 
 export function AppShell() {
   const { session, mock, signOut } = useAuth();
   const mode = useMode();
+  const navigate = useNavigate();
   const { pathname } = useLocation();
-  const current = pages.find((page) => pathname.startsWith(page.path)) ?? pages[0];
+  const tenants = useStore((s) => s.tenants);
+  const tenant = useStore(selectedTenant);
+  const usersCount = useStore((s) => s.users.filter((u) => u.tenantId === s.selectedTenantId).length);
 
-  const sections: SidebarSection[] = [
-    {
-      id: 'manage',
-      label: 'Manage',
-      items: pages.map((page) => ({
-        label: page.label,
-        icon: page.icon,
-        href: page.path,
-        active: pathname.startsWith(page.path),
+  const sub = subScreens[pathname];
+  const current = navEntries.find(
+    (entry) => pathname === entry.path || pathname.startsWith(`${entry.path}/`),
+  );
+  const platformScope = current?.section !== 'tenant' && !(sub && sub.parent !== '/tenants');
+
+  const sections: SidebarSection[] = (['platform', 'tenant'] as const).map((section) => ({
+    id: section,
+    label: section === 'platform' ? 'Platform' : 'Manage tenants',
+    items: navEntries
+      .filter((entry) => entry.section === section)
+      .map((entry) => ({
+        label: entry.label,
+        icon: icons[entry.path],
+        href: entry.path,
+        active: current?.path === entry.path || sub?.parent === entry.path,
+        count: entry.path === '/users' ? usersCount : undefined,
         // The router link, so a click does not reload the page.
-        render: <NavLink to={page.path} />,
+        render: <NavLink to={entry.path} />,
       })),
-    },
-  ];
+  }));
+
+  const crumb = sub
+    ? [
+        { label: 'Platform', href: '/tenants' },
+        { label: navEntries.find((e) => e.path === sub.parent)?.label ?? 'Tenants', href: sub.parent },
+        { label: sub.label },
+      ]
+    : [{ label: 'Platform', href: '/tenants' }, { label: current?.label ?? 'Tenants' }];
 
   return (
-    <DashboardLayout
-      skipLabel="Skip to main content"
-      sidebar={({ collapsed, setCollapsed }) => (
-        <Sidebar
-          label="Primary"
-          brand={{
-            logo: <Building2 {...icon} />,
-            name: 'Support Platform',
-          }}
-          sections={sections}
-          collapsed={collapsed}
-          onCollapsedChange={setCollapsed}
-          collapseLabel="Collapse sidebar"
-          expandLabel="Expand sidebar"
-          user={
-            session
-              ? {
-                  name: session.name,
-                  secondary: session.role,
-                  action: { label: 'Sign out', icon: <LogOut {...icon} />, onClick: signOut },
-                }
-              : undefined
-          }
-          userMenu={[{ id: 'sign-out', label: 'Sign out', icon: <LogOut {...icon} />, onSelect: signOut }]}
-        />
-      )}
-      topbar={
-        <Topbar
-          breadcrumb={{
-            label: 'Breadcrumb',
-            items: [{ label: 'Platform', href: '/' }, { label: current.label }],
-          }}
-          scope={mock ? { label: 'Mock data', tone: 'warning' } : undefined}
-          actions={
-            <Button
-              variant="ghost"
-              aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              icon={mode === 'dark' ? <Sun {...icon} /> : <Moon {...icon} />}
-              onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}
-            />
-          }
-        />
-      }
-    >
-      <Outlet />
-    </DashboardLayout>
+    <ToastProvider>
+      <DashboardLayout
+        skipLabel="Skip to main content"
+        sidebar={({ collapsed, setCollapsed }) => (
+          <Sidebar
+            label="Primary"
+            brand={{ logo: <BrandLogo />, name: 'Brewflock' }}
+            sections={sections}
+            switcherSection="tenant"
+            switcher={
+              collapsed ? undefined : (
+                <Select
+                  label="Active tenant"
+                  value={tenant?.id ?? null}
+                  onValueChange={(value) => {
+                    if (value) update((draft) => void (draft.selectedTenantId = value));
+                  }}
+                  options={tenants
+                    .filter((t) => t.status !== 'Archived')
+                    .map((t) => ({ value: t.id, label: t.name }))}
+                />
+              )
+            }
+            collapsed={collapsed}
+            onCollapsedChange={setCollapsed}
+            collapseLabel="Collapse sidebar"
+            expandLabel="Expand sidebar"
+            user={
+              session
+                ? {
+                    name: session.name,
+                    secondary: session.role,
+                    action: { label: 'Log out', icon: <IconLogout />, onClick: signOut },
+                  }
+                : undefined
+            }
+          />
+        )}
+        topbar={
+          <Topbar
+            breadcrumb={{ label: 'Breadcrumb', items: crumb }}
+            back={
+              sub
+                ? {
+                    label: `Back to ${navEntries.find((e) => e.path === sub.parent)?.label ?? 'Tenants'}`,
+                    onClick: () => navigate(sub.parent),
+                  }
+                : undefined
+            }
+            scope={
+              platformScope
+                ? { label: 'Platform scope', tone: 'success' }
+                : { label: tenant ? `${tenant.name} scope` : 'Tenant scope', tone: 'info' }
+            }
+            actions={
+              <>
+                {mock ? <span className="sr-only">Mock data</span> : null}
+                <Button
+                  variant="ghost"
+                  aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                  icon={mode === 'dark' ? <IconThemeSun /> : <IconThemeMoon />}
+                  onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}
+                />
+              </>
+            }
+          />
+        }
+      >
+        <Outlet />
+      </DashboardLayout>
+      <Toaster label="Notifications" closeLabel="Dismiss" />
+    </ToastProvider>
   );
 }

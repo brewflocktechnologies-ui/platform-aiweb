@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App.tsx';
 import { AuthProvider } from './auth.tsx';
+import { resetStore } from './mock/store.ts';
 
 const renderAt = (path: string) =>
   render(
@@ -18,19 +19,27 @@ const renderAt = (path: string) =>
   );
 
 describe('App', () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    sessionStorage.clear();
+    resetStore();
+  });
 
   it('sends a visitor without a session to sign in, and says the sign-in is mock', () => {
     renderAt('/tenants');
-    expect(screen.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome Back' })).toBeInTheDocument();
     expect(screen.getByText(/any credentials are accepted/i)).toBeInTheDocument();
   });
 
-  it('signs in and shows the tenants of the shell', async () => {
+  it('offers sign-up from sign-in', async () => {
+    renderAt('/sign-in');
+    await userEvent.click(screen.getByRole('link', { name: 'Sign Up' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Join Brewflock' })).toBeInTheDocument();
+  });
+
+  it('signs in and shows the tenants in the shell', async () => {
     renderAt('/tenants');
-    await userEvent.type(screen.getByLabelText(/^Email/), 'alex@example.com');
     await userEvent.type(screen.getByLabelText(/^Password/), 'secret');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.click(screen.getByRole('button', { name: /Log In/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Tenants' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();

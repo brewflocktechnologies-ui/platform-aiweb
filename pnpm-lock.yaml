@@ -12,8 +12,8 @@ importers:
         specifier: ^0.2.0
         version: 0.2.0
       '@brewflocktechnologies-ui/react-components':
-        specifier: ^0.2.0
-        version: 0.2.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
+        specifier: ^0.2.1
+        version: 0.2.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
       '@tanstack/react-query':
         specifier: ^5.108.10
         version: 5.108.10(@types/react@19.3.4)(react@19.3.1)
@@ -219,8 +219,8 @@ packages:
     resolution: {integrity: sha512-7jzVzaxPnlvaxlc8CrjRu+7BQTw+I+NWh202ioNAPHfsv4CrBh36xlvtqPQQDkIVRaNbddSzytcvp5DT6+U4Og==, tarball: https://npm.pkg.github.com/download/@brewflocktechnologies-ui/design-tokens/0.2.0/87d87819bf869e841b2c25ffd6ebeb4a3d23edcd}
     engines: {node: '>=22.18'}
 
-  '@brewflocktechnologies-ui/react-components@0.2.0':
-    resolution: {integrity: sha512-HQCdaoHevY6WoAcwQsVcJtOEOVELOgMzQy8M6cwqZoyq1vgScgnvaRviTGRDpUbBHM22wuDKbFAaLhwWkUUZ4A==, tarball: https://npm.pkg.github.com/download/@brewflocktechnologies-ui/react-components/0.2.0/56d4ad6284b22abcf254c88076e373c78e331388}
+  '@brewflocktechnologies-ui/react-components@0.2.1':
+    resolution: {integrity: sha512-SYuu7ERDxWrs67+g4cM3xJAreV0T3BjiWVHacZRxy43QkLcKR5p3Bu/K/Q+uM9Imh5pMa/oSQC+ZIy8L6CEHsg==, tarball: https://npm.pkg.github.com/download/@brewflocktechnologies-ui/react-components/0.2.1/ad18e6a9fb6ce641efe63b43ff52e9d271a460e9}
     engines: {node: '>=22.18'}
     peerDependencies:
       react: ^19.0.0
@@ -2620,7 +2620,7 @@ snapshots:
       culori: 4.0.2
       style-dictionary: 5.8.1
 
-  '@brewflocktechnologies-ui/react-components@0.2.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)':
+  '@brewflocktechnologies-ui/react-components@0.2.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1

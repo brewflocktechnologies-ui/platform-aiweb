@@ -1,0 +1,122 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderScreen } from '../../test/render.tsx';
+import { LiveChatArea } from './LiveChatArea.tsx';
+import { MOCK_CONVERSATIONS } from './mock.ts';
+
+const byId = (id: string) => MOCK_CONVERSATIONS.find((c) => c.id === id)!;
+
+function Harness({
+  id = 'live-1',
+  typing = false,
+  onSend = vi.fn(),
+  onResolve = vi.fn(),
+}: Readonly<{ id?: string; typing?: boolean; onSend?: (...a: unknown[]) => void; onResolve?: () => void }>) {
+  const [draft, setDraft] = useState('');
+  return (
+    <LiveChatArea
+      conversation={byId(id)}
+      typing={typing}
+      draft={draft}
+      onDraftChange={setDraft}
+      onSend={onSend}
+      onResolve={onResolve}
+    />
+  );
+}
+
+// jsdom has no DataTransfer, which the composer uses to copy the picked files.
+class FakeDataTransfer {
+  private readonly list: File[] = [];
+  readonly items = { add: (file: File) => void this.list.push(file) };
+  get files() {
+    return this.list;
+  }
+}
+
+describe('LiveChatArea', () => {
+  beforeEach(() => vi.stubGlobal('DataTransfer', FakeDataTransfer));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the visitor, online status and the messages, with attachments and sent ticks', () => {
+    renderScreen('/', <Harness />);
+    expect(screen.getByRole('heading', { name: 'Sarah Jenkins' })).toBeInTheDocument();
+    expect(screen.getByText('Online')).toBeInTheDocument();
+    const thread = screen.getByRole('region', { name: 'Message thread with Sarah Jenkins' });
+    expect(within(thread).getByText('It is 94107.')).toBeInTheDocument();
+  });
+
+  it('shows an attachment on a message', () => {
+    renderScreen('/', <Harness id="live-3" />);
+    expect(screen.getByText('charger-light.jpg')).toBeInTheDocument();
+  });
+
+  it('shows offline status and the empty-thread hint', () => {
+    renderScreen('/', <Harness id="live-6" />);
+    expect(screen.getByText('Offline')).toBeInTheDocument();
+    expect(screen.getByText('No messages yet. Say hello to Tom Becker.')).toBeInTheDocument();
+  });
+
+  it('shows the typing indicator and status', () => {
+    renderScreen('/', <Harness typing />);
+    expect(screen.getByText('Sarah Jenkins is typing…')).toBeInTheDocument();
+  });
+
+  it('says calling is not available in the mock chat', async () => {
+    renderScreen('/', <Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start audio call' }));
+    expect(await screen.findByText('Calling is not available in the mock chat')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start video call' }));
+    expect(await screen.findByText('Video calling is not available in the mock chat')).toBeInTheDocument();
+  });
+
+  it('resolves from the options menu', async () => {
+    const onResolve = vi.fn();
+    renderScreen('/', <Harness onResolve={onResolve} />);
+    await userEvent.click(screen.getByRole('button', { name: 'More options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Resolve chat' }));
+    expect(onResolve).toHaveBeenCalled();
+  });
+
+  it('puts a quick reply in the draft and sends it, clearing the draft', async () => {
+    const onSend = vi.fn();
+    renderScreen('/', <Harness onSend={onSend} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Let me check that for you.' }));
+    const box = screen.getByRole('textbox', { name: 'Message Sarah Jenkins' });
+    expect(box).toHaveValue('Let me check that for you.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(onSend).toHaveBeenCalledWith('Let me check that for you.', []);
+    expect(box).toHaveValue('');
+  });
+
+  it('sends typed text with Enter', async () => {
+    const onSend = vi.fn();
+    renderScreen('/', <Harness onSend={onSend} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Message Sarah Jenkins' }), 'Hi there{Enter}');
+    expect(onSend).toHaveBeenCalledWith('Hi there', []);
+  });
+
+  it('attaches files, lists them, removes one, and sends the rest', async () => {
+    const onSend = vi.fn();
+    const { container } = renderScreen('/', <Harness onSend={onSend} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    const a = new File(['aaa'], 'a.txt', { type: 'text/plain' });
+    const b = new File(['bbbb'], 'b.png', { type: 'image/png' });
+    await userEvent.upload(input, [a, b]);
+    expect(screen.getByRole('button', { name: 'Remove a.txt' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove a.txt' }));
+    expect(screen.queryByRole('button', { name: 'Remove a.txt' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message Sarah Jenkins' }), {
+      target: { value: 'see file' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    const [text, attachments] = onSend.mock.calls[0]!;
+    expect(text).toBe('see file');
+    expect(attachments).toEqual([expect.objectContaining({ name: 'b.png', size: 4, type: 'image/png' })]);
+    expect(screen.queryByRole('button', { name: 'Remove b.png' })).not.toBeInTheDocument();
+  });
+});

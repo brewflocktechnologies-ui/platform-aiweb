@@ -47,4 +47,15 @@ describe('Archived chat', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
     expect(screen.getByText('Call back tomorrow')).toBeInTheDocument();
   });
+
+  it('does not add the same tag twice', async () => {
+    renderScreen('/archived-chat', <ArchivedChatPage />);
+    const existing = screen.getAllByRole('button', { name: /^Remove tag / })[0]!;
+    const tag = existing.getAttribute('aria-label')!.replace('Remove tag ', '');
+    const count = screen.getAllByRole('button', { name: `Remove tag ${tag}` }).length;
+    await userEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: 'New tag' }), tag);
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getAllByRole('button', { name: `Remove tag ${tag}` })).toHaveLength(count);
+  });
 });

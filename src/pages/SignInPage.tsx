@@ -12,6 +12,7 @@ import bot from '../assets/images/brewflock-bot.png';
 import logo from '../assets/images/brewflock-logo.png';
 import { useAuth } from '../auth.tsx';
 import { IconEye, IconThemeMoon, IconThemeSun } from '../icons.tsx';
+import { usePageTitle } from '../shell/pageTitle.ts';
 import { setMode, useMode } from '../theme.ts';
 
 const copy = {
@@ -22,6 +23,7 @@ const copy = {
       { value: '1.2s Avg Reply', label: 'Autonomous AI' },
       { value: '96.8% Accuracy', label: 'Cited Sources' },
     ],
+    pageTitle: 'Log In',
     heading: 'Welcome Back',
     sub: 'Sign in to continue your AI workflow',
     submit: 'Log In →',
@@ -38,6 +40,7 @@ const copy = {
       { value: '3 AI Agents', label: 'Ready to deploy' },
       { value: 'Live Inbox', label: 'Human handoff' },
     ],
+    pageTitle: 'Sign Up',
     heading: 'Join Brewflock',
     sub: 'Create your workspace in under a minute',
     submit: 'Create Account →',
@@ -54,6 +57,7 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
   const theme = useMode();
   const navigate = useNavigate();
   const t = copy[mode];
+  usePageTitle(t.pageTitle);
   const [email, setEmail] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -112,7 +116,10 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
         footer={
           <p>
             {t.switchText}{' '}
-            <Link to={t.switchTo} className="font-semibold text-brand underline-offset-4 hover:underline">
+            <Link
+              to={t.switchTo}
+              className="font-semibold text-brand-foreground underline underline-offset-4"
+            >
               {t.switchLabel}
             </Link>
           </p>

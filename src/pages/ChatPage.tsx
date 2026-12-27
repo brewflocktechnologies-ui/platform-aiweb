@@ -19,7 +19,7 @@ export function ChatPage() {
   const active = chat.conversations.find((c) => c.id === chat.selectedId);
 
   return (
-    <div className="relative -mx-xxl -mt-l -mb-xl flex h-[calc(100dvh-3.6rem)] min-h-[32rem] overflow-hidden bg-surface-card">
+    <div className="relative -mx-xxl -mt-l -mb-xl flex min-h-[32rem] grow basis-0 overflow-hidden bg-surface-card">
       <h1 className="sr-only">Chat</h1>
       <LiveChatList
         conversations={chat.conversations}

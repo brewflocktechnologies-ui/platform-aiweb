@@ -19,7 +19,7 @@ export function ArchivedChatPage() {
     setChats((prev) => prev.map((c) => (c.id === id ? { ...c, tags: change(c.tags) } : c)));
 
   return (
-    <div className="relative -mx-xxl -mt-l -mb-xl flex h-[calc(100dvh-3.6rem)] min-h-[32rem] overflow-hidden bg-surface-card">
+    <div className="relative -mx-xxl -mt-l -mb-xl flex min-h-[32rem] grow basis-0 overflow-hidden bg-surface-card">
       <h1 className="sr-only">Archived chat</h1>
       <ArchivesList
         chats={chats}

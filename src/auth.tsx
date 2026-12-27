@@ -34,7 +34,13 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
   const mock = !import.meta.env.VITE_BFF_BASE;
 
   const signIn = useCallback(async (email: string) => {
-    const next: Session = { name: email.split('@')[0] || 'User', email, role: 'Tenant owner' };
+    const local = email.split('@')[0] ?? '';
+    const name = local.charAt(0).toUpperCase() + local.slice(1) || 'User';
+    const next: Session = {
+      name: email === 'alex@brewflock.ai' ? 'Alex Morgan' : name,
+      email,
+      role: 'Tenant Owner',
+    };
     sessionStorage.setItem(KEY, JSON.stringify(next));
     setSession(next);
   }, []);

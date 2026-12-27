@@ -27,3 +27,11 @@ html[data-ds-mode='dark'] {
 html[data-ds-mode='light'] {
   color-scheme: light;
 }
+
+/*
+ * The component library sets `fill: currentColor` on every icon slot. Our icons are outlines and declare
+ * `fill="none"`, so keep that: line icons stay lines.
+ */
+[data-slot] svg[fill='none'] {
+  fill: none;
+}

@@ -1,74 +1,83 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { getState, resetStore } from '../mock/store.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REPLY_AFTER_MS } from '../features/live-chat/useLiveChat.ts';
 import { renderScreen } from '../test/render.tsx';
-import { ArchivedChatPage } from './ArchivedChatPage.tsx';
 import { ChatPage } from './ChatPage.tsx';
 
-describe('Chat', () => {
-  beforeEach(() => resetStore());
+describe('Chat (mock live chat)', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
 
-  it('lists the conversations that need a reply and shows the selected one', async () => {
+  it('lists the visitors, says the data is mock, and opens the first conversation', () => {
     renderScreen('/chat', <ChatPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Chat' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Sarah Jenkins/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Hannah Reed/ })).not.toBeInTheDocument();
-    const thread = screen.getByRole('list', { name: 'Conversation with Sarah Jenkins' });
-    expect(within(thread).getByText(/update my Model Y delivery pin code/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('combobox', { name: 'Status' }));
-    await userEvent.click(await screen.findByRole('option', { name: /AI Handling/ }));
-    expect(screen.getByRole('button', { name: /Hannah Reed/ })).toBeInTheDocument();
+    expect(screen.getByText('Mock · not connected')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Conversations' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(6);
+    const thread = screen.getByRole('region', { name: 'Message thread with Sarah Jenkins' });
+    expect(within(thread).getByText(/update my delivery pin code/)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Unread 2' })).toBeInTheDocument();
   });
 
-  it('sends a reply and adds an internal note', async () => {
+  it('filters by tab and search, and clears the unread count when a chat is opened', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderScreen('/chat', <ChatPage />);
-    await userEvent.type(screen.getByLabelText('Reply to customer'), 'Done, the pin code is updated.');
-    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
-    expect(await screen.findByText('Reply sent')).toBeInTheDocument();
-    const sent = getState().threads.find((t) => t.id === 'th1');
-    expect(sent?.messages.at(-1)).toEqual({ from: 'agent', text: 'Done, the pin code is updated.' });
-    expect(sent?.status).toBe('AI Handling');
-
-    await userEvent.click(screen.getByRole('button', { name: 'Internal note' }));
-    await userEvent.type(screen.getByLabelText('Internal note', { selector: 'textarea' }), 'Check the VIN.');
-    await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
-    expect(
-      getState()
-        .threads.find((t) => t.id === 'th1')
-        ?.messages.at(-1)?.from,
-    ).toBe('note');
+    await user.click(screen.getByRole('tab', { name: 'Online 4' }));
+    expect(within(screen.getByRole('list', { name: 'Conversations' })).getAllByRole('listitem')).toHaveLength(
+      4,
+    );
+    await user.click(screen.getByRole('tab', { name: 'All 6' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search chats' }), 'quick fix');
+    expect(within(screen.getByRole('list', { name: 'Conversations' })).getAllByRole('listitem')).toHaveLength(
+      1,
+    );
+    await user.clear(screen.getByRole('searchbox', { name: 'Search chats' }));
+    await user.click(screen.getByRole('button', { name: /Daniel Okafor/ }));
+    expect(screen.getByRole('tab', { name: 'Unread 1' })).toBeInTheDocument();
   });
 
-  it('archives a chat, then restores it from Archived chat', async () => {
-    const { unmount } = renderScreen('/chat', <ChatPage />);
-    await userEvent.click(screen.getByRole('button', { name: 'Archive chat' }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Archive' }),
+  it('sends a message, shows the visitor typing, then the mock auto-reply', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderScreen('/chat', <ChatPage />);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message Sarah Jenkins' }),
+      'Yes, the courier will call.',
     );
-    expect(getState().threads.find((t) => t.id === 'th1')?.archived).toBe(true);
-    expect(getState().activity[0]?.action).toBe('Chat archived');
-    unmount();
-
-    renderScreen('/archived-chat', <ArchivedChatPage />);
-    expect(screen.getByText('Sarah Jenkins')).toBeInTheDocument();
-    expect(screen.getByText('Priya Nair')).toBeInTheDocument();
-    const row = screen.getByRole('row', { name: /Sarah Jenkins/ });
-    await userEvent.click(within(row).getByRole('button', { name: 'Restore' }));
-    expect(getState().threads.find((t) => t.id === 'th1')?.archived).toBe(false);
-    expect(screen.queryByText('Sarah Jenkins')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    const thread = screen.getByRole('region', { name: 'Message thread with Sarah Jenkins' });
+    expect(within(thread).getByText('Yes, the courier will call.')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(within(thread).getByText('Sarah Jenkins is typing')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(REPLY_AFTER_MS);
+    });
+    expect(within(thread).getByText('Perfect, that works for me.')).toBeInTheDocument();
   });
 
-  it('views and permanently deletes an archived chat', async () => {
-    renderScreen('/archived-chat', <ArchivedChatPage />);
-    const row = screen.getByRole('row', { name: /Priya Nair/ });
-    await userEvent.click(within(row).getByRole('button', { name: 'View' }));
-    expect(screen.getByText(/charger shows a red light/)).toBeInTheDocument();
-    await userEvent.click(within(row).getByRole('button', { name: 'Delete' }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+  it('opens the details panel from the rail, adds a note and inserts a canned response', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderScreen('/chat', <ChatPage />);
+    await user.click(screen.getByRole('button', { name: 'Open Details Panel' }));
+    expect(screen.getByText('sarah.jenkins@example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Notes & Canned Responses' }));
+    await user.type(screen.getByRole('textbox', { name: 'Add a note' }), 'Call before 5pm');
+    await user.click(screen.getByRole('button', { name: 'Add note' }));
+    expect(screen.getByText('Call before 5pm')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Insert Lead Follow-up into composer' }));
+    expect(screen.getByRole('textbox', { name: 'Message Sarah Jenkins' })).toHaveValue(
+      'We have logged your request and our sales team will reach out within 24 hours.',
     );
-    expect(getState().threads.some((t) => t.id === 'th4')).toBe(false);
-    expect(screen.getByText('No archived chats.')).toBeInTheDocument();
+  });
+
+  it('resolves a chat and removes it from the list', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderScreen('/chat', <ChatPage />);
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Resolve chat' }));
+    expect(screen.queryByRole('button', { name: /Sarah Jenkins/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Chat with Marcus Lee' })).toBeInTheDocument();
   });
 });

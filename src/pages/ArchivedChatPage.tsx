@@ -1,134 +1,58 @@
-import { useMemo, useState } from 'react';
-import {
-  Badge,
-  Button,
-  Card,
-  ConfirmDialog,
-  DataTable,
-  PageHeader,
-  SearchField,
-  useToast,
-  type BadgeTone,
-  type DataTableColumn,
-} from '@brewflocktechnologies-ui/react-components';
-import { X } from 'lucide-react';
-import { deleteThread, restoreThread } from '../features/chat/chat.ts';
-import { useStore, type Thread } from '../mock/store.ts';
-import { Messages } from './ChatPage.tsx';
+import { useState } from 'react';
+import { DetailsRail } from '@brewflocktechnologies-ui/react-components';
+import { ChevronLeft } from 'lucide-react';
+import { ArchivesDetails, detailsTabs, type DetailsTab } from '../features/archives/ArchivesDetails.tsx';
+import { ArchivesList } from '../features/archives/ArchivesList.tsx';
+import { ArchivesTranscript } from '../features/archives/ArchivesTranscript.tsx';
+import { MOCK_ARCHIVED_CHATS, TOTAL_ARCHIVED_COUNT } from '../features/archives/mock.ts';
+import type { ArchivedChat } from '../features/archives/types.ts';
 
-const tone: Record<Thread['status'], BadgeTone> = {
-  'Needs Reply': 'warning',
-  'AI Handling': 'info',
-  Resolved: 'success',
-};
-
+/** Archived chat: the chat dashboard's three panes (archives list, transcript, customer details) on mock data. */
 export function ArchivedChatPage() {
-  const threads = useStore((s) => s.threads);
-  const toast = useToast();
-  const [search, setSearch] = useState('');
-  const [viewing, setViewing] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<Thread | null>(null);
+  const [chats, setChats] = useState<ArchivedChat[]>(MOCK_ARCHIVED_CHATS);
+  const [selectedId, setSelectedId] = useState('chat-5');
+  const [detailsOpen, setDetailsOpen] = useState(() => window.matchMedia('(min-width: 1500px)').matches);
+  const [tab, setTab] = useState<DetailsTab>('info');
+  const chat = chats.find((c) => c.id === selectedId) ?? chats[0];
 
-  const archived = useMemo(
-    () =>
-      threads.filter(
-        (t) => t.archived && `${t.customer} ${t.channel}`.toLowerCase().includes(search.trim().toLowerCase()),
-      ),
-    [threads, search],
-  );
-  const viewed = threads.find((t) => t.id === viewing && t.archived);
-
-  const columns: DataTableColumn<Thread>[] = [
-    { id: 'customer', header: 'Customer', accessor: 'customer', primary: true },
-    { id: 'channel', header: 'Channel', accessor: 'channel' },
-    { id: 'status', header: 'Status', cell: (t) => <Badge tone={tone[t.status]}>{t.status}</Badge> },
-    {
-      id: 'last',
-      header: 'Last message',
-      cell: (t) => <span className="text-foreground-2">{t.messages.at(-1)?.text}</span>,
-    },
-    {
-      id: 'action',
-      header: 'Action',
-      cell: (t) => (
-        <div className="flex items-center gap-xs">
-          <Button size="small" onClick={() => setViewing(t.id)}>
-            View
-          </Button>
-          <Button
-            size="small"
-            onClick={() => {
-              restoreThread(t.id);
-              if (viewing === t.id) setViewing(null);
-              toast.show({ title: `${t.customer} restored to Chat`, tone: 'success' });
-            }}
-          >
-            Restore
-          </Button>
-          <Button size="small" variant="danger" onClick={() => setDeleting(t)}>
-            Delete
-          </Button>
-        </div>
-      ),
-    },
-  ];
+  const changeTags = (id: string, change: (tags: string[]) => string[]) =>
+    setChats((prev) => prev.map((c) => (c.id === id ? { ...c, tags: change(c.tags) } : c)));
 
   return (
-    <div className="flex flex-col gap-l">
-      <PageHeader
-        title="Archived chat"
-        description="Conversations you archived. Restore one to answer it again."
+    <div className="relative -mx-xxl -mt-l -mb-xl flex h-[calc(100dvh-3.6rem)] min-h-[32rem] overflow-hidden bg-surface-card">
+      <h1 className="sr-only">Archived chat</h1>
+      <ArchivesList
+        chats={chats}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        totalCount={TOTAL_ARCHIVED_COUNT}
       />
-      <div className="max-w-3xl">
-        <SearchField
-          label="Search archived chats"
-          hideLabel
-          placeholder="Search customer or channel..."
-          value={search}
-          onValueChange={setSearch}
-          onClear={() => setSearch('')}
-          clearLabel="Clear search"
-          clearIcon={<X size={14} aria-hidden />}
+      {chat ? (
+        <ArchivesTranscript
+          chat={chat}
+          onNavigate={setSelectedId}
+          onAddTag={(id, tag) => changeTags(id, (tags) => (tags.includes(tag) ? tags : [...tags, tag]))}
+          onRemoveTag={(id, tag) => changeTags(id, (tags) => tags.filter((t) => t !== tag))}
         />
-      </div>
-      <DataTable<Thread>
-        caption="Archived chats"
-        hideCaption
-        rows={archived}
-        getRowId={(t) => t.id}
-        columns={columns}
-        emptyState={{ title: 'No archived chats.', headingLevel: 2 }}
-      />
-      {viewed ? (
-        <Card
-          title={viewed.customer}
-          headingLevel={2}
-          subtitle={`${viewed.channel} · ${viewed.status}`}
-          actions={
-            <Button size="small" onClick={() => setViewing(null)}>
-              Close
-            </Button>
-          }
-        >
-          <Messages thread={viewed} />
-        </Card>
+      ) : (
+        <p className="m-0 grid flex-1 place-items-center text-foreground-3">
+          Select an archived chat to inspect.
+        </p>
+      )}
+      {chat && detailsOpen ? (
+        <div className="absolute inset-y-0 end-0 z-10 flex bg-surface-card shadow-8 min-[1500px]:static min-[1500px]:shadow-none">
+          <ArchivesDetails chat={chat} tab={tab} onTabChange={setTab} onHide={() => setDetailsOpen(false)} />
+        </div>
       ) : null}
-      {deleting ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setDeleting(null);
-          }}
-          title="Delete permanently?"
-          eyebrow="Archived chat"
-          tone="danger"
-          description={`${deleting.customer}'s conversation will be deleted for good. This cannot be undone.`}
-          confirmLabel="Delete"
-          cancelLabel="Cancel"
-          onConfirm={() => {
-            deleteThread(deleting.id);
-            toast.show({ title: `${deleting.customer} permanently deleted`, tone: 'success' });
-            setDeleting(null);
+      {chat && !detailsOpen ? (
+        <DetailsRail
+          label="Details panel"
+          items={detailsTabs.map(({ value, label, icon }) => ({ value, label, icon }))}
+          openLabel="Open Details Panel"
+          openIcon={<ChevronLeft size={16} aria-hidden />}
+          onOpen={(value) => {
+            if (value) setTab(value as DetailsTab);
+            setDetailsOpen(true);
           }}
         />
       ) : null}

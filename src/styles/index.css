@@ -19,3 +19,11 @@ body {
   color: var(--ds-color-foreground-1);
   font-family: var(--ds-font-family-base);
 }
+
+/* Native scrollbars and form controls follow the chosen mode. */
+html[data-ds-mode='dark'] {
+  color-scheme: dark;
+}
+html[data-ds-mode='light'] {
+  color-scheme: light;
+}

@@ -62,21 +62,6 @@ export interface AiAgent {
   mission: string;
   status: 'Active' | 'Paused' | 'Draft';
 }
-export interface ChatMessage {
-  from: 'customer' | 'agent' | 'note';
-  text: string;
-}
-export interface Thread {
-  id: string;
-  tenantId: string;
-  customer: string;
-  channel: string;
-  status: 'Needs Reply' | 'AI Handling' | 'Resolved';
-  /** Minutes the customer has been waiting. */
-  wait: number;
-  messages: ChatMessage[];
-  archived: boolean;
-}
 export interface Activity {
   actor: string;
   action: string;
@@ -102,7 +87,6 @@ export interface State {
   channels: Channel[];
   users: User[];
   agents: AiAgent[];
-  threads: Thread[];
   archived: Archived[];
   activity: Activity[];
 }
@@ -275,61 +259,6 @@ const initial = (): State => ({
       triggers: ['New Inbound Thread', 'SLA Breach (>15m)'],
       mission: 'Runs dish telemetry diagnostics and prepares root-cause summaries.',
       status: 'Active',
-    },
-  ],
-  threads: [
-    {
-      id: 'th1',
-      tenantId: 't_tesla',
-      customer: 'Sarah Jenkins',
-      channel: 'WhatsApp #1',
-      status: 'Needs Reply',
-      wait: 18,
-      archived: false,
-      messages: [
-        { from: 'customer', text: 'Hi, I need to update my Model Y delivery pin code.' },
-        { from: 'customer', text: '560001 — please connect me to support.' },
-      ],
-    },
-    {
-      id: 'th2',
-      tenantId: 't_tesla',
-      customer: 'Daniel Hayes',
-      channel: 'WhatsApp #2',
-      status: 'Needs Reply',
-      wait: 24,
-      archived: false,
-      messages: [{ from: 'customer', text: 'Is test drive available in Chennai this weekend?' }],
-    },
-    {
-      id: 'th3',
-      tenantId: 't_tesla',
-      customer: 'Hannah Reed',
-      channel: 'Web Chat',
-      status: 'AI Handling',
-      wait: 3,
-      archived: false,
-      messages: [
-        { from: 'customer', text: 'What is the warranty on Wall Connector?' },
-        { from: 'agent', text: 'AI: 4-year residential warranty.' },
-      ],
-    },
-    {
-      id: 'th4',
-      tenantId: 't_tesla',
-      customer: 'Priya Nair',
-      channel: 'Support Email',
-      status: 'Resolved',
-      wait: 0,
-      archived: true,
-      messages: [
-        { from: 'customer', text: 'My charger shows a red light after the update.' },
-        {
-          from: 'agent',
-          text: 'Please restart it from the app. That clears the fault after a firmware update.',
-        },
-        { from: 'customer', text: 'That worked, thank you.' },
-      ],
     },
   ],
   archived: [],

@@ -25,3 +25,6 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
+
+// jsdom does not implement element scrolling; the message thread scrolls to the latest message.
+Element.prototype.scrollTo ??= () => undefined;

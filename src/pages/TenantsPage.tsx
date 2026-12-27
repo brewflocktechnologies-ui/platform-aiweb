@@ -25,7 +25,7 @@ import {
   toggleTenantActive,
 } from '../features/tenants/tenants.ts';
 import { IconEdit, IconPlus, IconTrash } from '../icons.tsx';
-import { update, useStore, type Tenant } from '../mock/store.ts';
+import { useStore, type Tenant } from '../mock/store.ts';
 
 const PAGE_SIZE = 8;
 const regions = ['India', 'United States', 'Singapore', 'United Kingdom'];
@@ -139,11 +139,6 @@ export function TenantsPage() {
   const current = Math.min(page, pageCount);
   const visible = list.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
-  const manage = (id: string) => {
-    update((draft) => void (draft.selectedTenantId = id));
-    void navigate('/orgs');
-  };
-
   const columns: DataTableColumn<Row>[] = [
     {
       id: 'tenant',
@@ -187,9 +182,6 @@ export function TenantsPage() {
             icon={<IconEdit />}
             onClick={() => setEditing(tenant)}
           />
-          <Button size="small" onClick={() => manage(tenant.id)}>
-            Manage →
-          </Button>
           <MenuButton
             variant="ghost"
             aria-label={`More actions for ${tenant.name}`}

@@ -1,46 +1,29 @@
-import { useLocation, useNavigate, NavLink, Outlet } from 'react-router';
+import { Archive, MessageSquare } from 'lucide-react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
   Button,
   DashboardLayout,
-  Select,
   Sidebar,
-  ToastProvider,
   Toaster,
+  ToastProvider,
   Topbar,
   type SidebarSection,
 } from '@brewflocktechnologies-ui/react-components';
 import logo from '../assets/images/brewflock-logo.png';
 import { useAuth } from '../auth.tsx';
-import {
-  IconLogout,
-  IconNavAiAgents,
-  IconNavAuditTrail,
-  IconNavChannels,
-  IconNavGlobe,
-  IconNavOrganizations,
-  IconNavTenants,
-  IconNavUsers,
-  IconNavWorkspaces,
-  IconThemeMoon,
-  IconThemeSun,
-} from '../icons.tsx';
-import { selectedTenant, update, useStore } from '../mock/store.ts';
+import { IconLogout, IconNavChannels, IconNavTenants, IconThemeMoon, IconThemeSun } from '../icons.tsx';
 import { setMode, useMode } from '../theme.ts';
 import { navEntries, subScreens } from './nav.ts';
 
 const icons: Record<string, React.ReactNode> = {
   '/tenants': <IconNavTenants />,
   '/channels': <IconNavChannels />,
-  '/orgs': <IconNavOrganizations />,
-  '/workspaces': <IconNavWorkspaces />,
-  '/tenant-channels': <IconNavGlobe />,
-  '/users': <IconNavUsers />,
-  '/ai-agents': <IconNavAiAgents />,
-  '/audit': <IconNavAuditTrail />,
+  '/chat': <MessageSquare size={16} aria-hidden />,
+  '/archived-chat': <Archive size={16} aria-hidden />,
 };
 
 function BrandLogo() {
-  return <img src={logo} alt="" className="size-full rounded-xs object-contain" />;
+  return <img src={logo} alt="" className="size-full rounded-small object-contain" />;
 }
 
 export function AppShell() {
@@ -48,36 +31,32 @@ export function AppShell() {
   const mode = useMode();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const tenants = useStore((s) => s.tenants);
-  const tenant = useStore(selectedTenant);
-  const usersCount = useStore((s) => s.users.filter((u) => u.tenantId === s.selectedTenantId).length);
 
   const sub = subScreens[pathname];
   const current = navEntries.find(
     (entry) => pathname === entry.path || pathname.startsWith(`${entry.path}/`),
   );
-  const platformScope = current?.section !== 'tenant' && !(sub && sub.parent !== '/tenants');
+  const parent = sub ? navEntries.find((entry) => entry.path === sub.parent) : undefined;
 
-  const sections: SidebarSection[] = (['platform', 'tenant'] as const).map((section) => ({
-    id: section,
-    label: section === 'platform' ? 'Platform' : 'Manage tenants',
-    items: navEntries
-      .filter((entry) => entry.section === section)
-      .map((entry) => ({
+  const sections: SidebarSection[] = [
+    {
+      id: 'platform',
+      label: 'Platform',
+      items: navEntries.map((entry) => ({
         label: entry.label,
         icon: icons[entry.path],
         href: entry.path,
         active: current?.path === entry.path || sub?.parent === entry.path,
-        count: entry.path === '/users' ? usersCount : undefined,
         // The router link, so a click does not reload the page.
         render: <NavLink to={entry.path} />,
       })),
-  }));
+    },
+  ];
 
   const crumb = sub
     ? [
         { label: 'Platform', href: '/tenants' },
-        { label: navEntries.find((e) => e.path === sub.parent)?.label ?? 'Tenants', href: sub.parent },
+        { label: parent?.label ?? 'Tenants', href: sub.parent },
         { label: sub.label },
       ]
     : [{ label: 'Platform', href: '/tenants' }, { label: current?.label ?? 'Tenants' }];
@@ -91,21 +70,6 @@ export function AppShell() {
             label="Primary"
             brand={{ logo: <BrandLogo />, name: 'Brewflock' }}
             sections={sections}
-            switcherSection="tenant"
-            switcher={
-              collapsed ? undefined : (
-                <Select
-                  label="Active tenant"
-                  value={tenant?.id ?? null}
-                  onValueChange={(value) => {
-                    if (value) update((draft) => void (draft.selectedTenantId = value));
-                  }}
-                  options={tenants
-                    .filter((t) => t.status !== 'Archived')
-                    .map((t) => ({ value: t.id, label: t.name }))}
-                />
-              )
-            }
             collapsed={collapsed}
             onCollapsedChange={setCollapsed}
             collapseLabel="Collapse sidebar"
@@ -126,17 +90,10 @@ export function AppShell() {
             breadcrumb={{ label: 'Breadcrumb', items: crumb }}
             back={
               sub
-                ? {
-                    label: `Back to ${navEntries.find((e) => e.path === sub.parent)?.label ?? 'Tenants'}`,
-                    onClick: () => navigate(sub.parent),
-                  }
+                ? { label: `Back to ${parent?.label ?? 'Tenants'}`, onClick: () => void navigate(sub.parent) }
                 : undefined
             }
-            scope={
-              platformScope
-                ? { label: 'Platform scope', tone: 'success' }
-                : { label: tenant ? `${tenant.name} scope` : 'Tenant scope', tone: 'info' }
-            }
+            scope={{ label: 'Platform scope', tone: 'success' }}
             actions={
               <>
                 {mock ? <span className="sr-only">Mock data</span> : null}

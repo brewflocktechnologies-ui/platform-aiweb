@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -24,10 +24,9 @@ describe('App', () => {
     resetStore();
   });
 
-  it('sends a visitor without a session to sign in, and says the sign-in is mock', () => {
+  it('sends a visitor without a session to sign in', () => {
     renderAt('/tenants');
     expect(screen.getByRole('heading', { level: 1, name: 'Welcome Back' })).toBeInTheDocument();
-    expect(screen.getByText(/any credentials are accepted/i)).toBeInTheDocument();
   });
 
   it('offers sign-up from sign-in', async () => {
@@ -43,5 +42,11 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Tenants' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Tenants', 'Channels', 'Chat', 'Archived chat']);
   });
 });

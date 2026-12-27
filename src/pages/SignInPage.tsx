@@ -4,7 +4,6 @@ import {
   AuthCard,
   AuthLayout,
   Button,
-  Callout,
   Checkbox,
   Input,
   PasswordField,
@@ -51,7 +50,7 @@ const copy = {
 } as const;
 
 export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
-  const { mock, signIn } = useAuth();
+  const { signIn } = useAuth();
   const theme = useMode();
   const navigate = useNavigate();
   const t = copy[mode];
@@ -96,7 +95,7 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
         headingLevel={1}
         description={t.sub}
         logo={
-          <span className="grid size-12 place-items-center overflow-hidden rounded-md border border-border bg-surface p-3xs">
+          <span className="grid size-12 place-items-center overflow-hidden rounded-medium border border-stroke-1 bg-surface-card p-xxs">
             <img src={logo} alt="Brewflock" className="size-full object-contain" />
           </span>
         }
@@ -104,13 +103,6 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
         pending={pending}
         pendingLabel={t.pending}
         onSubmit={onSubmit}
-        error={
-          mock ? (
-            <Callout tone="warning" title="Mock sign-in">
-              No backend is connected: any credentials are accepted, and nothing here is a security boundary.
-            </Callout>
-          ) : undefined
-        }
         dividerLabel={t.providers}
         providers={['Google', 'GitHub', 'SSO'].map((name) => ({
           id: name.toLowerCase(),
@@ -120,7 +112,7 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
         footer={
           <p>
             {t.switchText}{' '}
-            <Link to={t.switchTo} className="font-semibold text-primary underline-offset-4 hover:underline">
+            <Link to={t.switchTo} className="font-semibold text-brand underline-offset-4 hover:underline">
               {t.switchLabel}
             </Link>
           </p>

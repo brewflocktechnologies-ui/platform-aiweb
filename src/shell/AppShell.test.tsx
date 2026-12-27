@@ -36,6 +36,22 @@ describe('AppShell', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it('titles the tab after the screen, including the screens that are not in the sidebar', () => {
+    const titles: Record<string, string> = {
+      '/tenants': 'Tenants | Support Platform',
+      '/channels': 'Channels | Support Platform',
+      '/chat': 'Chat | Support Platform',
+      '/archived-chat': 'Archived chat | Support Platform',
+      '/tenants/new': 'Add Tenant | Support Platform',
+      '/archived': 'Archived Items | Support Platform',
+    };
+    for (const [path, title] of Object.entries(titles)) {
+      const { unmount } = renderShell(path);
+      expect(document.title, path).toBe(title);
+      unmount();
+    }
+  });
+
   it('shows the sidebar entries, the page and the mock-data notice', () => {
     renderShell('/chat');
     const nav = screen.getByRole('navigation', { name: 'Primary' });

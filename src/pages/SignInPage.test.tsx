@@ -35,6 +35,21 @@ describe('SignInPage (mock sign-in)', () => {
     expect(screen.getByRole('link', { name: 'Sign Up' })).toHaveAttribute('href', '/sign-up');
   });
 
+  it('titles the tab for the screen', () => {
+    const { unmount } = renderPage('signin');
+    expect(document.title).toBe('Log In | Support Platform');
+    unmount();
+    renderPage('signup');
+    expect(document.title).toBe('Sign Up | Support Platform');
+  });
+
+  it('makes the switch link readable on a dark card: the brand foreground token, underlined', () => {
+    renderPage('signin');
+    const link = screen.getByRole('link', { name: 'Sign Up' });
+    expect(link).toHaveClass('text-brand-foreground', 'underline');
+    expect(link).not.toHaveClass('text-brand');
+  });
+
   it('shows the sign-up copy with a name field and no Remember me', () => {
     renderPage('signup');
     expect(screen.getByRole('heading', { level: 1, name: 'Join Brewflock' })).toBeInTheDocument();

@@ -14,6 +14,7 @@ import { useAuth } from '../auth.tsx';
 import { IconLogout, IconNavChannels, IconNavTenants, IconThemeMoon, IconThemeSun } from '../icons.tsx';
 import { setMode, useMode } from '../theme.ts';
 import { navEntries, subScreens } from './nav.ts';
+import { usePageTitle } from './pageTitle.ts';
 
 const icons: Record<string, React.ReactNode> = {
   '/tenants': <IconNavTenants />,
@@ -37,6 +38,7 @@ export function AppShell() {
     (entry) => pathname === entry.path || pathname.startsWith(`${entry.path}/`),
   );
   const parent = sub ? navEntries.find((entry) => entry.path === sub.parent) : undefined;
+  usePageTitle(sub?.label ?? current?.label ?? 'Tenants');
 
   const sections: SidebarSection[] = [
     {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Avatar,
@@ -26,7 +26,9 @@ import {
 } from '../features/tenants/tenants.ts';
 import { IconEdit, IconPlus, IconTrash } from '../icons.tsx';
 import { useStore, type Tenant } from '../mock/store.ts';
+import { useFitPageSize } from '../shell/useFitPageSize.ts';
 
+/** Rows per page until the table can be measured; after that the page size fits the window. */
 const PAGE_SIZE = 8;
 const regions = ['India', 'United States', 'Singapore', 'United Kingdom'];
 const plans = ['Enterprise', 'Growth', 'Starter'];
@@ -135,9 +137,11 @@ export function TenantsPage() {
     );
   }, [tenants, orgs, workspaces, channels, status, search, region, sort]);
 
-  const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const tableRef = useRef<HTMLDivElement>(null);
+  const pageSize = useFitPageSize(tableRef, { fallback: PAGE_SIZE, min: 2, max: 50 });
+  const pageCount = Math.max(1, Math.ceil(list.length / pageSize));
   const current = Math.min(page, pageCount);
-  const visible = list.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const visible = list.slice((current - 1) * pageSize, current * pageSize);
 
   const columns: DataTableColumn<Row>[] = [
     {
@@ -274,23 +278,25 @@ export function TenantsPage() {
           },
         ]}
       />
-      <DataTable
-        caption="Tenants"
-        hideCaption
-        columns={columns}
-        rows={visible}
-        getRowId={(row) => row.tenant.id}
-        emptyState={{ title: 'No matching tenants.' }}
-        pagination={{
-          page: current,
-          pageSize: PAGE_SIZE,
-          total: list.length,
-          onPageChange: setPage,
-          labels: { navigation: 'Tenants pages', previous: '← Prev', next: 'Next →' },
-          formatRange: ({ total }) => `Total: ${total} results`,
-          formatPage: ({ page: p, pageCount: n }) => `Page ${p} of ${n}`,
-        }}
-      />
+      <div ref={tableRef}>
+        <DataTable
+          caption="Tenants"
+          hideCaption
+          columns={columns}
+          rows={visible}
+          getRowId={(row) => row.tenant.id}
+          emptyState={{ title: 'No matching tenants.' }}
+          pagination={{
+            page: current,
+            pageSize,
+            total: list.length,
+            onPageChange: setPage,
+            labels: { navigation: 'Tenants pages', previous: '← Prev', next: 'Next →' },
+            formatRange: ({ total }) => `Total: ${total} results`,
+            formatPage: ({ page: p, pageCount: n }) => `Page ${p} of ${n}`,
+          }}
+        />
+      </div>
       {editing ? <EditTenantDialog tenant={editing} onClose={() => setEditing(null)} /> : null}
       <ConfirmDialog
         open={archiving !== null}

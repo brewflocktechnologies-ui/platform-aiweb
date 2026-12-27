@@ -64,7 +64,7 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
   async function enter(address = email) {
     setPending(true);
     await signIn(address || 'alex@brewflock.ai');
-    navigate('/tenants');
+    await navigate('/tenants');
   }
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

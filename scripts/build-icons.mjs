@@ -25,8 +25,10 @@ for (const file of readdirSync(dir)
   const svg = readFileSync(join(dir, file), 'utf8').trim();
   const open = svg.match(/<svg([^>]*)>/)[1];
   const inner = svg.replace(/<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-  const attrs = Object.fromEntries([...open.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-  const jsxInner = inner.replace(/([a-z]+(?:-[a-z]+)+)=/g, (_, a) => camel(a) + '=');
+  const attrs = Object.fromEntries(
+    [...open.matchAll(/(?<![\w:-])([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+  );
+  const jsxInner = inner.replace(/(?<![a-z-])([a-z]+(?:-[a-z]+)+)=/g, (_, a) => camel(a) + '=');
   const keep = ['viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin']
     .filter((k) => attrs[k] !== undefined)
     .map((k) => `${camel(k)}="${attrs[k]}"`)

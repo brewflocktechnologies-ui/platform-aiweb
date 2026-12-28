@@ -10,9 +10,19 @@ interface Props {
   readonly selectedId: string;
   readonly typing: Readonly<Record<string, boolean>>;
   readonly onSelect: (id: string) => void;
+  /** What the header badge says; the mock chat is the default. */
+  readonly badge?: string;
+  readonly badgeTone?: 'warning' | 'success' | 'danger';
 }
 
-export function LiveChatList({ conversations, selectedId, typing, onSelect }: Props) {
+export function LiveChatList({
+  conversations,
+  selectedId,
+  typing,
+  onSelect,
+  badge = 'Mock · not connected',
+  badgeTone = 'warning',
+}: Props) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const counts = {
@@ -37,7 +47,7 @@ export function LiveChatList({ conversations, selectedId, typing, onSelect }: Pr
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-s border-b border-stroke-1 px-m">
         <h2 className="m-0 text-300 font-semibold text-foreground-1">Live Chats</h2>
-        <Badge tone="warning">Mock · not connected</Badge>
+        <Badge tone={badgeTone}>{badge}</Badge>
       </header>
       <div className="flex shrink-0 flex-col gap-s border-b border-stroke-2 p-s">
         <p className="m-0 text-200 text-foreground-3">{counts.online} online</p>

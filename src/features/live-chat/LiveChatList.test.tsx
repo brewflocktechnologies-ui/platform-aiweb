@@ -65,4 +65,19 @@ describe('LiveChatList', () => {
     await userEvent.click(screen.getByRole('button', { name: /Daniel Okafor/ }));
     expect(onSelect).toHaveBeenCalledWith('live-4');
   });
+
+  it('shows the badge it is given instead of the mock one', () => {
+    render(
+      <LiveChatList
+        conversations={[]}
+        selectedId=""
+        typing={{}}
+        onSelect={vi.fn()}
+        badge="Live � platform-core"
+        badgeTone="success"
+      />,
+    );
+    expect(screen.getByText('Live � platform-core')).toBeInTheDocument();
+    expect(screen.queryByText('Mock � not connected')).not.toBeInTheDocument();
+  });
 });

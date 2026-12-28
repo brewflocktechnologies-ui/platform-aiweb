@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatNote, Conversation, Message } from '../types.ts';
+import {
+  coreClient,
+  coreErrorText,
+  offerIsGone,
+  type CoreAgent,
+  type CoreConversation,
+  type CoreMessage,
+  type CoreMessagePage,
+  type CoreOffer,
+  type CoreRealtimeToken,
+  type CoreSession,
+} from './api.ts';
+import { realtime, type RealtimeState } from './realtime.ts';
+
+export const HEARTBEAT_MS = 15_000;
+export const POLL_MS = 5_000;
+/** Core sends no typing events. */
+const NOT_TYPING: Readonly<Record<string, boolean>> = {};
+
+const QUICK = [
+  'How can I help you today?',
+  'Let me check that for you.',
+  'Is there anything else I can assist with?',
+];
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }).toLowerCase();
+
+/** A core conversation and its messages as the dashboard's shapes. Nothing core does not send is invented: the visitor details are blank. */
+export function toConversation(
+  meta: CoreConversation,
+  messages: CoreMessage[],
+  unread: number,
+  notes: ChatNote[],
+): Conversation {
+  const name = meta.customer?.displayName || 'Visitor';
+  return {
+    id: meta.id,
+    name,
+    title: meta.subject || 'No subject',
+    status: 'online',
+    unread,
+    quickReplies: QUICK,
+    autoReplies: [],
+    visitor: {
+      email: '-',
+      location: '-',
+      localTime: '-',
+      ipAddress: '-',
+      os: '-',
+      browser: '-',
+      device: '-',
+      startedUrl: '-',
+      chattingTime: '-',
+      tags: [],
+    },
+    notes,
+    messages: messages.map((m): Message => ({
+      id: `m-${m.seq}`,
+      sender: m.senderType === 'AGENT' ? 'agent' : 'visitor',
+      author: m.senderType === 'AGENT' ? 'You' : name,
+      text: m.body,
+      timestamp: clock(m.createdAt),
+    })),
+  };
+}
+
+/**
+ * The live chat's state from platform-core and Centrifugo (dev only): the conversations the signed-in agent has accepted,
+ * their messages over REST, and a Centrifugo connection that says when to fetch again. A new chat arrives as an offer that
+ * the agent accepts or declines; an offer taken by someone else, or that ran out, goes with a note.
+ */
+export function useCoreChat(session: CoreSession) {
+  const call = useMemo(() => coreClient(session), [session]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [state, setState] = useState<{ value: RealtimeState; why?: string }>({ value: 'connecting' });
+  const [error, setError] = useState('');
+  const [offers, setOffers] = useState<CoreOffer[]>([]);
+  const [notice, setNotice] = useState('');
+  const [status, setStatus] = useState('AVAILABLE');
+  const known = useRef(new Map<string, CoreOffer>());
+  const selectedRef = useRef('');
+  const metas = useRef(new Map<string, CoreConversation>());
+  const messages = useRef(new Map<string, Map<number, CoreMessage>>());
+  const seen = useRef(new Map<string, number>());
+  const notes = useRef(new Map<string, ChatNote[]>());
+  const running = useRef<Promise<void> | undefined>(undefined);
+  const again = useRef(false);
+
+  const publish = useCallback(() => {
+    if (!selectedRef.current) selectedRef.current = [...metas.current.keys()][0] ?? '';
+    setSelectedId(selectedRef.current);
+    setConversations(
+      [...metas.current.values()].map((meta) => {
+        const list = [...(messages.current.get(meta.id)?.values() ?? [])].sort((a, b) => a.seq - b.seq);
+        const last = list.at(-1)?.seq ?? 0;
+        if (meta.id === selectedRef.current) seen.current.set(meta.id, last);
+        const unread = list.filter(
+          (m) => m.senderType === 'CUSTOMER' && m.seq > (seen.current.get(meta.id) ?? 0),
+        ).length;
+        return toConversation(meta, list, unread, notes.current.get(meta.id) ?? []);
+      }),
+    );
+  }, []);
+
+  const work = useCallback(async () => {
+    const ws = `/workspaces/${session.workspaceId}`;
+    // Core sets an agent AWAY after two offers in a row run out, and then sends no more offers
+    setStatus((await call<CoreAgent>('GET', '/agents/me')).status);
+    const listed = (await call<{ items: CoreOffer[] }>('GET', '/agents/me/offers')).items;
+    const ids = new Set(listed.map((o) => o.id));
+    // An offer that left the list with its time up ran out; one that left earlier was answered here or by someone else
+    for (const [id, offer] of known.current) {
+      if (ids.has(id)) continue;
+      known.current.delete(id);
+      if (Date.parse(offer.offerExpiresAt) <= Date.now() + 2000) {
+        setNotice(`The offer from ${offer.customerDisplayName || 'a visitor'} expired.`);
+      }
+    }
+    for (const offer of listed) known.current.set(offer.id, offer);
+    setOffers(listed);
+    const mine = (await call<{ items: CoreConversation[] }>('GET', '/agents/me/conversations')).items.filter(
+      (c) => c.lifecycle === 'OPEN',
+    );
+    metas.current = new Map(mine.map((c) => [c.id, c]));
+    for (const meta of mine) {
+      const have = messages.current.get(meta.id) ?? new Map<number, CoreMessage>();
+      messages.current.set(meta.id, have);
+      let page: CoreMessagePage;
+      do {
+        const after = Math.max(0, ...have.keys());
+        page = await call<CoreMessagePage>(
+          'GET',
+          `${ws}/conversations/${meta.id}/messages?afterSeq=${after}`,
+        );
+        for (const message of page.items) have.set(message.seq, message);
+      } while (page.hasMore);
+    }
+    if (selectedRef.current && !metas.current.has(selectedRef.current)) selectedRef.current = '';
+    publish();
+  }, [call, publish, session.workspaceId]);
+
+  /** One run at a time; a call during a run causes one more run after it. */
+  const refresh = useCallback(() => {
+    again.current = true;
+    running.current ??= (async () => {
+      try {
+        while (again.current) {
+          again.current = false;
+          await work();
+          setError('');
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        running.current = undefined;
+      }
+    })();
+    return running.current;
+  }, [work]);
+
+  useEffect(() => {
+    const tab = crypto.randomUUID();
+    const heartbeat = () => call('PUT', `/agents/me/sessions/${tab}`).catch(() => undefined);
+    let current: RealtimeState = 'connecting';
+    void (async () => {
+      try {
+        await call<CoreAgent>('PUT', '/agents/me/status', { status: 'AVAILABLE' });
+        await heartbeat();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    const beat = setInterval(() => void heartbeat(), HEARTBEAT_MS);
+    const poll = setInterval(() => {
+      if (current !== 'live') void refresh();
+    }, POLL_MS);
+    const live = realtime({
+      getToken: () => call<CoreRealtimeToken>('POST', '/agents/me/realtime/token'),
+      onConnected: () => void refresh(),
+      onEvent: () => void refresh(),
+      onPing: () => void heartbeat(),
+      onState: (value, why) => {
+        current = value;
+        setState({ value, why });
+      },
+    });
+    void refresh();
+    return () => {
+      clearInterval(beat);
+      clearInterval(poll);
+      live.stop();
+      void call('DELETE', `/agents/me/sessions/${tab}`).catch(() => undefined);
+    };
+  }, [call, refresh]);
+
+  const select = useCallback(
+    (id: string) => {
+      selectedRef.current = id;
+      publish();
+    },
+    [publish],
+  );
+
+  const send = useCallback(
+    (text: string) => {
+      const id = selectedRef.current;
+      const body = text.trim();
+      if (!id || !body) return;
+      void call('POST', `/workspaces/${session.workspaceId}/conversations/${id}/messages`, {
+        clientMessageId: crypto.randomUUID(),
+        body,
+      })
+        .then(() => refresh())
+        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    },
+    [call, refresh, session.workspaceId],
+  );
+
+  const answerOffer = useCallback(
+    (offer: CoreOffer, accept: boolean) => {
+      const ws = `/workspaces/${session.workspaceId}`;
+      return call('POST', `${ws}/assignments/${offer.id}/${accept ? 'accept' : 'decline'}`)
+        .then(() => {
+          known.current.delete(offer.id);
+          setOffers((all) => all.filter((o) => o.id !== offer.id));
+          if (accept) selectedRef.current = offer.conversationId;
+        })
+        .catch((e: unknown) => {
+          // Taken by another agent, expired or gone: it leaves the screen, with the reason
+          if (offerIsGone(e)) {
+            known.current.delete(offer.id);
+            setOffers((all) => all.filter((o) => o.id !== offer.id));
+          }
+          setNotice(
+            coreErrorText(e, accept ? 'Not accepted. Please try again.' : 'Not declined. Please try again.'),
+          );
+        })
+        .then(() => refresh());
+    },
+    [call, refresh, session.workspaceId],
+  );
+  const acceptOffer = useCallback((offer: CoreOffer) => answerOffer(offer, true), [answerOffer]);
+  const declineOffer = useCallback((offer: CoreOffer) => answerOffer(offer, false), [answerOffer]);
+  const dismissNotice = useCallback(() => setNotice(''), []);
+  const goAvailable = useCallback(
+    () =>
+      call('PUT', '/agents/me/status', { status: 'AVAILABLE' })
+        .catch((e: unknown) => setNotice(coreErrorText(e, 'Could not set you available. Please try again.')))
+        .then(() => refresh()),
+    [call, refresh],
+  );
+
+  const addNote = useCallback(
+    (id: string, text: string) => {
+      const note: ChatNote = {
+        id: `note-${Date.now()}`,
+        author: 'You',
+        text: text.trim(),
+        createdAt: 'Just now',
+      };
+      notes.current.set(id, [note, ...(notes.current.get(id) ?? [])]);
+      publish();
+    },
+    [publish],
+  );
+
+  const resolve = useCallback(
+    (id: string) => {
+      void call('POST', `/workspaces/${session.workspaceId}/conversations/${id}/close`)
+        .then(() => refresh())
+        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    },
+    [call, refresh, session.workspaceId],
+  );
+
+  return {
+    conversations,
+    selectedId,
+    typing: NOT_TYPING,
+    select,
+    send,
+    addNote,
+    resolve,
+    state,
+    error,
+    offers,
+    acceptOffer,
+    declineOffer,
+    notice,
+    dismissNotice,
+    status,
+    goAvailable,
+  };
+}

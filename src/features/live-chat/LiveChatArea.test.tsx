@@ -119,4 +119,38 @@ describe('LiveChatArea', () => {
     expect(attachments).toEqual([expect.objectContaining({ name: 'b.png', size: 4, type: 'image/png' })]);
     expect(screen.queryByRole('button', { name: 'Remove b.png' })).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['sent', 'Sent'],
+    ['delivered', 'Delivered'],
+    ['read', 'Read'],
+    [undefined, 'Delivered'],
+  ] as const)('labels an agent message with receipt %s as %s', (receipt, label) => {
+    const base = byId('live-1');
+    const conversation = {
+      ...base,
+      messages: [
+        {
+          id: 'x',
+          sender: 'agent' as const,
+          author: 'You',
+          text: 'Hello there',
+          timestamp: '10:00 am',
+          receipt,
+        },
+      ],
+    };
+    renderScreen(
+      '/',
+      <LiveChatArea
+        conversation={conversation}
+        typing={false}
+        draft=""
+        onDraftChange={vi.fn()}
+        onSend={vi.fn()}
+        onResolve={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
 });

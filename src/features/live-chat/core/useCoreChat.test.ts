@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreConversation, CoreMessage, CoreOffer, CoreSession } from './api.ts';
 import { CoreError, coreErrorText } from './api.ts';
 import { realtime, type RealtimeOptions } from './realtime.ts';
-import { HEARTBEAT_MS, POLL_MS, toConversation, useCoreChat } from './useCoreChat.ts';
+import { HEARTBEAT_MS, POLL_MS, receiptOf, toConversation, useCoreChat } from './useCoreChat.ts';
 
 vi.mock('./realtime.ts', () => ({ realtime: vi.fn() }));
 
@@ -271,6 +271,246 @@ describe('useCoreChat', () => {
       expect(result.current.notice).not.toBe('');
       act(() => result.current.dismissNotice());
       expect(result.current.notice).toBe('');
+    });
+  });
+
+  describe('a stale offers list that arrives after the answer', () => {
+    const ACCEPT = '/workspaces/w-1/assignments/o-1/accept';
+    const DECLINE = '/workspaces/w-1/assignments/o-1/decline';
+    const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
+
+    /** Every offers fetch from now on is answered with the list as it was when asked, but only once released. */
+    function holdOffers() {
+      const real = vi.mocked(fetch).getMockImplementation()!;
+      const pending: (() => void)[] = [];
+      vi.mocked(fetch).mockImplementation(((url: string, init: RequestInit) => {
+        const answer = real(url, init);
+        if (!String(url).endsWith('/agents/me/offers')) return answer;
+        return new Promise((resolve) => pending.push(() => resolve(answer)));
+      }) as typeof fetch);
+      return {
+        waiting: () => pending.length,
+        release: async () => {
+          pending.shift()?.();
+          await flush();
+        },
+        stop: async () => {
+          vi.mocked(fetch).mockImplementation(real);
+          while (pending.length) await (async () => (pending.shift()?.(), flush()))();
+        },
+      };
+    }
+
+    async function start() {
+      const o = offer('o-1', { conversationId: 'c-1' });
+      backend.offers = [o];
+      backend.conversations = [conv('c-1')];
+      const hook = await mount();
+      expect(hook.result.current.offers).toHaveLength(1);
+      const held = holdOffers();
+      // a refresh that is already running, with its offers fetch still open and the offer still listed
+      await act(async () => {
+        rt.onEvent();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(held.waiting()).toBe(1);
+      return { ...hook, o, held };
+    }
+
+    it('does not put an accepted offer back', async () => {
+      const { result, o, held } = await start();
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current.acceptOffer(o);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(calls('POST', ACCEPT)).toHaveLength(1);
+      backend.offers = [];
+      await held.release();
+      expect(result.current.offers).toEqual([]);
+      await held.stop();
+      await act(() => done);
+      expect(result.current.offers).toEqual([]);
+    });
+
+    it('does not put a declined offer back', async () => {
+      const { result, o, held } = await start();
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current.declineOffer(o);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(calls('POST', DECLINE)).toHaveLength(1);
+      backend.offers = [];
+      await held.release();
+      expect(result.current.offers).toEqual([]);
+      await held.stop();
+      await act(() => done);
+      expect(result.current.offers).toEqual([]);
+    });
+
+    it('keeps an offer refused as gone (409) off the screen even if a stale list has it', async () => {
+      const { result, o, held } = await start();
+      backend.reply[`POST ${ACCEPT}`] = [409, { code: 'CHAT_ASSIGNMENT_STATE_CONFLICT' }];
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current.acceptOffer(o);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await held.release();
+      expect(result.current.offers).toEqual([]);
+      expect(result.current.notice).toMatch(/already answered/);
+      await held.stop();
+      await act(() => done);
+      expect(result.current.offers).toEqual([]);
+    });
+
+    it('forgets the answered offer once core stops listing it, so the same id can come back', async () => {
+      const { result, o, held } = await start();
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current.acceptOffer(o);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      backend.offers = [];
+      await held.release();
+      // the next fetch no longer lists it: it is forgotten
+      await held.stop();
+      await act(() => done);
+      expect(result.current.offers).toEqual([]);
+      backend.offers = [o];
+      await act(async () => {
+        rt.onEvent();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.offers.map((x) => x.id)).toEqual(['o-1']);
+    });
+
+    it('keeps the offer after a 500 on accept, and a later fetch still shows it', async () => {
+      const { result, o, held } = await start();
+      backend.fail[`POST ${ACCEPT}`] = 1;
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current.acceptOffer(o);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await held.release();
+      expect(result.current.offers.map((x) => x.id)).toEqual(['o-1']);
+      await held.stop();
+      await act(() => done);
+      expect(result.current.offers.map((x) => x.id)).toEqual(['o-1']);
+      expect(result.current.notice).toBe('Not accepted. Please try again.');
+      await act(async () => {
+        rt.onEvent();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.offers.map((x) => x.id)).toEqual(['o-1']);
+    });
+  });
+
+  describe('telling core what the agent has received and read', () => {
+    const DELIVERED = '/workspaces/w-1/conversations/c-1/delivered-cursor';
+    const READ = '/workspaces/w-1/conversations/c-1/read-cursor';
+    const refreshNow = () =>
+      act(async () => {
+        rt.onEvent();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    const visibility = (value: 'visible' | 'hidden') =>
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(value);
+    afterEach(() => vi.restoreAllMocks());
+
+    it('tells delivered once per new visitor message, not on every refresh', async () => {
+      backend.conversations = [conv('c-1')];
+      backend.messages['c-1'] = [msg(1, 'CUSTOMER', 'a'), msg(2, 'AGENT', 'mine')];
+      await mount();
+      expect(calls('PUT', DELIVERED).map((r) => r.body)).toEqual([{ lastDeliveredSeq: 1 }]);
+      await refreshNow();
+      expect(calls('PUT', DELIVERED)).toHaveLength(1);
+      backend.messages['c-1']!.push(msg(3, 'CUSTOMER', 'b'));
+      await refreshNow();
+      expect(calls('PUT', DELIVERED).map((r) => r.body)).toEqual([
+        { lastDeliveredSeq: 1 },
+        { lastDeliveredSeq: 3 },
+      ]);
+    });
+
+    it('tells nothing for a conversation without visitor messages', async () => {
+      backend.conversations = [conv('c-1')];
+      backend.messages['c-1'] = [msg(1, 'AGENT', 'mine')];
+      await mount();
+      expect(calls('PUT', /-cursor$/)).toHaveLength(0);
+    });
+
+    it('tells read only for the selected conversation while the tab is visible', async () => {
+      visibility('visible');
+      backend.conversations = [conv('c-1'), conv('c-2')];
+      backend.messages = { 'c-1': [msg(1, 'CUSTOMER', 'a')], 'c-2': [msg(1, 'CUSTOMER', 'b')] };
+      const { result } = await mount();
+      expect(calls('PUT', READ).map((r) => r.body)).toEqual([{ lastReadSeq: 1 }]);
+      expect(calls('PUT', '/workspaces/w-1/conversations/c-2/read-cursor')).toHaveLength(0);
+      expect(calls('PUT', '/workspaces/w-1/conversations/c-2/delivered-cursor')).toHaveLength(1);
+      act(() => result.current.select('c-2'));
+      await settle();
+      expect(calls('PUT', '/workspaces/w-1/conversations/c-2/read-cursor')).toHaveLength(1);
+    });
+
+    it('tells read only once the hidden tab becomes visible', async () => {
+      const spy = visibility('hidden');
+      backend.conversations = [conv('c-1')];
+      backend.messages['c-1'] = [msg(1, 'CUSTOMER', 'a')];
+      await mount();
+      expect(calls('PUT', DELIVERED)).toHaveLength(1);
+      expect(calls('PUT', READ)).toHaveLength(0);
+      // still hidden: coming back events that do not show the tab change nothing
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await settle();
+      expect(calls('PUT', READ)).toHaveLength(0);
+      spy.mockReturnValue('visible');
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await settle();
+      expect(calls('PUT', READ).map((r) => r.body)).toEqual([{ lastReadSeq: 1 }]);
+    });
+
+    it('rolls back a failed delivered or read cursor and retries on the next refresh', async () => {
+      visibility('visible');
+      backend.conversations = [conv('c-1')];
+      backend.messages['c-1'] = [msg(1, 'CUSTOMER', 'a')];
+      backend.fail[`PUT ${DELIVERED}`] = 1;
+      backend.fail[`PUT ${READ}`] = 1;
+      await mount();
+      expect(calls('PUT', DELIVERED)).toHaveLength(1);
+      expect(calls('PUT', READ)).toHaveLength(1);
+      await refreshNow();
+      expect(calls('PUT', DELIVERED)).toHaveLength(2);
+      expect(calls('PUT', READ)).toHaveLength(2);
+      await refreshNow();
+      expect(calls('PUT', DELIVERED)).toHaveLength(2);
+      expect(calls('PUT', READ)).toHaveLength(2);
+    });
+
+    it('stops listening for the tab coming back on unmount', async () => {
+      const { unmount } = await mount();
+      const remove = vi.spyOn(document, 'removeEventListener');
+      unmount();
+      expect(remove).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    });
+
+    it('shows the receipts of the agent messages from the visitor cursors', async () => {
+      backend.conversations = [conv('c-1', { peerLastDeliveredSeq: 2, peerLastReadSeq: 1 })];
+      backend.messages['c-1'] = [
+        msg(1, 'AGENT', 'one'),
+        msg(2, 'AGENT', 'two'),
+        msg(3, 'AGENT', 'three'),
+        msg(4, 'CUSTOMER', 'visitor'),
+      ];
+      const { result } = await mount();
+      expect(result.current.conversations[0]!.messages.map((m) => m.receipt)).toEqual([
+        'read',
+        'delivered',
+        'sent',
+        undefined,
+      ]);
     });
   });
 
@@ -581,6 +821,16 @@ describe('toConversation', () => {
     expect(c.autoReplies).toEqual([]);
   });
 
+  it('gives receipts to agent messages only', () => {
+    const c = toConversation(
+      { ...conv('c-9'), peerLastReadSeq: 2 },
+      [msg(1, 'CUSTOMER', 'Hi'), msg(2, 'AGENT', 'Hello'), msg(3, 'AGENT', 'More')],
+      0,
+      [],
+    );
+    expect(c.messages.map((m) => m.receipt)).toEqual([undefined, 'read', 'sent']);
+  });
+
   it('falls back when there is no customer name or subject', () => {
     const c = toConversation({ id: 'c-0', lifecycle: 'OPEN' }, [], 0, []);
     expect(c).toMatchObject({ name: 'Visitor', title: 'No subject', messages: [] });
@@ -590,5 +840,25 @@ describe('toConversation', () => {
       name: 'Visitor',
       title: 'No subject',
     });
+  });
+});
+
+describe('receiptOf', () => {
+  const meta = (read?: number, delivered?: number) => ({
+    ...conv('c-1'),
+    peerLastReadSeq: read,
+    peerLastDeliveredSeq: delivered,
+  });
+
+  it('is read up to the read cursor, delivered up to the delivered cursor, sent after', () => {
+    expect(receiptOf(meta(2, 4), 2)).toBe('read');
+    expect(receiptOf(meta(2, 4), 3)).toBe('delivered');
+    expect(receiptOf(meta(2, 4), 4)).toBe('delivered');
+    expect(receiptOf(meta(2, 4), 5)).toBe('sent');
+  });
+
+  it('counts a missing cursor as 0', () => {
+    expect(receiptOf(meta(), 1)).toBe('sent');
+    expect(receiptOf(meta(undefined, 1), 1)).toBe('delivered');
   });
 });

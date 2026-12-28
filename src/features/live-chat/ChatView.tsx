@@ -5,6 +5,7 @@ import { detailsTabs, type DetailsTab } from '../archives/ArchivesDetails.tsx';
 import { LiveChatArea } from './LiveChatArea.tsx';
 import { LiveChatDetails } from './LiveChatDetails.tsx';
 import { LiveChatList } from './LiveChatList.tsx';
+import { useMessageSound } from './sound.ts';
 import type { Attachment, Conversation } from './types.ts';
 
 /** What the chat screen needs from its source: the mock chat or the dev-only core chat. */
@@ -32,6 +33,7 @@ export function ChatView({ chat, badge, badgeTone, emptyText, children }: Props)
   const [draft, setDraft] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(() => window.matchMedia('(min-width: 1500px)').matches);
   const [tab, setTab] = useState<DetailsTab>('info');
+  const sound = useMessageSound(chat.conversations);
   const active = chat.conversations.find((c) => c.id === chat.selectedId);
 
   return (
@@ -44,6 +46,7 @@ export function ChatView({ chat, badge, badgeTone, emptyText, children }: Props)
         onSelect={chat.select}
         badge={badge}
         badgeTone={badgeTone}
+        sound={sound}
       />
       {active ? (
         <LiveChatArea

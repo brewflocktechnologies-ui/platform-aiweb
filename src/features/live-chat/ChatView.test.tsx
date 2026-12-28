@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatView, type ChatSource } from './ChatView.tsx';
 import { MOCK_CONVERSATIONS } from './mock.ts';
 
@@ -17,6 +18,8 @@ function source(over: Partial<ChatSource> = {}): ChatSource {
 }
 
 describe('ChatView', () => {
+  afterEach(() => localStorage.clear());
+
   it('says conversations appear here when there are none', () => {
     render(<ChatView chat={source()} />);
     expect(screen.getByText(/Conversations appear here when visitors start a chat/)).toBeInTheDocument();
@@ -35,5 +38,15 @@ describe('ChatView', () => {
     );
     expect(screen.getByText('Nothing yet')).toBeInTheDocument();
     expect(screen.getByText('overlay')).toBeInTheDocument();
+  });
+
+  it('has a sound switch that mutes the chime and keeps the choice', async () => {
+    render(<ChatView chat={source({ conversations: MOCK_CONVERSATIONS })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Mute message sound' }));
+    expect(screen.getByRole('button', { name: 'Unmute message sound' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(localStorage.getItem('aiweb.chat.sound')).toBe('off');
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatNote, Conversation, Message } from '../types.ts';
+import type { ChatNote, Conversation, Message, Receipt } from '../types.ts';
 import {
   coreClient,
   coreErrorText,
@@ -26,6 +26,12 @@ const QUICK = [
 ];
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }).toLowerCase();
+
+/** Sent, delivered or read: where core says the visitor's cursors are for this message. */
+export function receiptOf(meta: CoreConversation, seq: number): Receipt {
+  if (seq <= (meta.peerLastReadSeq ?? 0)) return 'read';
+  return seq <= (meta.peerLastDeliveredSeq ?? 0) ? 'delivered' : 'sent';
+}
 
 /** A core conversation and its messages as the dashboard's shapes. Nothing core does not send is invented: the visitor details are blank. */
 export function toConversation(
@@ -57,6 +63,7 @@ export function toConversation(
     },
     notes,
     messages: messages.map((m): Message => ({
+      receipt: m.senderType === 'AGENT' ? receiptOf(meta, m.seq) : undefined,
       id: `m-${m.seq}`,
       sender: m.senderType === 'AGENT' ? 'agent' : 'visitor',
       author: m.senderType === 'AGENT' ? 'You' : name,
@@ -81,13 +88,40 @@ export function useCoreChat(session: CoreSession) {
   const [notice, setNotice] = useState('');
   const [status, setStatus] = useState('AVAILABLE');
   const known = useRef(new Map<string, CoreOffer>());
+  /** Offers answered here (or refused as gone): a list fetched before the answer must not put them back on screen. */
+  const answered = useRef(new Set<string>());
   const selectedRef = useRef('');
   const metas = useRef(new Map<string, CoreConversation>());
   const messages = useRef(new Map<string, Map<number, CoreMessage>>());
   const seen = useRef(new Map<string, number>());
+  /** The highest seq told to core as received / read, per conversation (core's cursors only move forward). */
+  const told = useRef(new Map<string, { delivered: number; read: number }>());
   const notes = useRef(new Map<string, ChatNote[]>());
   const running = useRef<Promise<void> | undefined>(undefined);
   const again = useRef(false);
+
+  /** Tells core, so the visitor's ticks turn: what arrived is delivered; what is open on screen is read. */
+  const tellCore = useCallback(
+    (id: string, list: CoreMessage[]) => {
+      const latest = list.reduce((top, m) => (m.senderType === 'CUSTOMER' ? Math.max(top, m.seq) : top), 0);
+      const done = told.current.get(id) ?? { delivered: 0, read: 0 };
+      told.current.set(id, done);
+      const put = (kind: 'delivered' | 'read') => {
+        const before = done[kind];
+        done[kind] = latest;
+        const body = kind === 'read' ? { lastReadSeq: latest } : { lastDeliveredSeq: latest };
+        call('PUT', `/workspaces/${session.workspaceId}/conversations/${id}/${kind}-cursor`, body).catch(
+          () => {
+            done[kind] = before; // not told: try again on the next refresh
+          },
+        );
+      };
+      if (latest > done.delivered) put('delivered');
+      if (id === selectedRef.current && document.visibilityState === 'visible' && latest > done.read)
+        put('read');
+    },
+    [call, session.workspaceId],
+  );
 
   const publish = useCallback(() => {
     if (!selectedRef.current) selectedRef.current = [...metas.current.keys()][0] ?? '';
@@ -97,19 +131,31 @@ export function useCoreChat(session: CoreSession) {
         const list = [...(messages.current.get(meta.id)?.values() ?? [])].sort((a, b) => a.seq - b.seq);
         const last = list.at(-1)?.seq ?? 0;
         if (meta.id === selectedRef.current) seen.current.set(meta.id, last);
+        tellCore(meta.id, list);
         const unread = list.filter(
           (m) => m.senderType === 'CUSTOMER' && m.seq > (seen.current.get(meta.id) ?? 0),
         ).length;
         return toConversation(meta, list, unread, notes.current.get(meta.id) ?? []);
       }),
     );
-  }, []);
+  }, [tellCore]);
+
+  // Coming back to the tab reads what arrived while it was hidden
+  useEffect(() => {
+    const visible = () => document.visibilityState === 'visible' && publish();
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, [publish]);
 
   const work = useCallback(async () => {
     const ws = `/workspaces/${session.workspaceId}`;
     // Core sets an agent AWAY after two offers in a row run out, and then sends no more offers
     setStatus((await call<CoreAgent>('GET', '/agents/me')).status);
-    const listed = (await call<{ items: CoreOffer[] }>('GET', '/agents/me/offers')).items;
+    const fetched = (await call<{ items: CoreOffer[] }>('GET', '/agents/me/offers')).items;
+    // Once core no longer lists an answered offer, it needs no remembering
+    const fetchedIds = new Set(fetched.map((o) => o.id));
+    for (const id of answered.current) if (!fetchedIds.has(id)) answered.current.delete(id);
+    const listed = fetched.filter((o) => !answered.current.has(o.id));
     const ids = new Set(listed.map((o) => o.id));
     // An offer that left the list with its time up ran out; one that left earlier was answered here or by someone else
     for (const [id, offer] of known.current) {
@@ -225,6 +271,7 @@ export function useCoreChat(session: CoreSession) {
       return call('POST', `${ws}/assignments/${offer.id}/${accept ? 'accept' : 'decline'}`)
         .then(() => {
           known.current.delete(offer.id);
+          answered.current.add(offer.id);
           setOffers((all) => all.filter((o) => o.id !== offer.id));
           if (accept) selectedRef.current = offer.conversationId;
         })
@@ -232,6 +279,7 @@ export function useCoreChat(session: CoreSession) {
           // Taken by another agent, expired or gone: it leaves the screen, with the reason
           if (offerIsGone(e)) {
             known.current.delete(offer.id);
+            answered.current.add(offer.id);
             setOffers((all) => all.filter((o) => o.id !== offer.id));
           }
           setNotice(

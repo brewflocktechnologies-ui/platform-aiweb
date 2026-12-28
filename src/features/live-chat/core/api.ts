@@ -28,6 +28,9 @@ export interface CoreConversation {
   subject?: string;
   lifecycle: 'OPEN' | 'CLOSED';
   customer?: { displayName?: string };
+  /** The visitor's cursors: the highest message seq they have received and opened (0 when none). */
+  peerLastReadSeq?: number;
+  peerLastDeliveredSeq?: number;
 }
 
 export interface CoreOffer {

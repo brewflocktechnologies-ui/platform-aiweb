@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LiveChatList } from './LiveChatList.tsx';
 import { MOCK_CONVERSATIONS } from './mock.ts';
-import type { Conversation } from './types.ts';
+import type { Conversation, Message } from './types.ts';
 
 function setup(conversations: Conversation[] = MOCK_CONVERSATIONS, typing: Record<string, boolean> = {}) {
   const onSelect = vi.fn();
@@ -79,5 +79,59 @@ describe('LiveChatList', () => {
     );
     expect(screen.getByText('Live � platform-core')).toBeInTheDocument();
     expect(screen.queryByText('Mock � not connected')).not.toBeInTheDocument();
+  });
+
+  describe('ticks and the sound switch', () => {
+    const withLast = (message: Message): Conversation[] => [
+      { ...MOCK_CONVERSATIONS[0]!, messages: [message] },
+    ];
+    const agent = (receipt?: Message['receipt']): Message => ({
+      id: 'm',
+      sender: 'agent',
+      author: 'You',
+      text: 'Hi',
+      timestamp: '10:00 am',
+      receipt,
+    });
+
+    it.each([
+      ['sent', 'Sent'],
+      ['delivered', 'Delivered'],
+      ['read', 'Read'],
+      [undefined, 'Delivered'],
+    ] as const)('labels the tick of the last agent message %s as %s', (receipt, label) => {
+      setup(withLast(agent(receipt)));
+      expect(screen.getByText(label)).toBeInTheDocument();
+    });
+
+    it("shows no tick when the last message is the visitor's", () => {
+      setup(withLast({ ...agent(), sender: 'visitor' }));
+      expect(screen.queryByText('Delivered')).not.toBeInTheDocument();
+    });
+
+    it('shows no sound switch unless given one', () => {
+      setup();
+      expect(screen.queryByRole('button', { name: /message sound/ })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [true, 'Mute message sound'],
+      [false, 'Unmute message sound'],
+    ])('shows the sound switch when on is %s, and toggles it', async (on, name) => {
+      const toggle = vi.fn();
+      render(
+        <LiveChatList
+          conversations={MOCK_CONVERSATIONS}
+          selectedId="live-1"
+          typing={{}}
+          onSelect={vi.fn()}
+          sound={{ on, toggle }}
+        />,
+      );
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-pressed', String(on));
+      await userEvent.click(button);
+      expect(toggle).toHaveBeenCalledTimes(1);
+    });
   });
 });

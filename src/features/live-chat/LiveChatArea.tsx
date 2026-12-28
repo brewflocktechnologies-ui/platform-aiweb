@@ -9,7 +9,8 @@ import {
   TypingIndicator,
   useToast,
 } from '@brewflocktechnologies-ui/react-components';
-import { CheckCheck, MoreHorizontal, Paperclip, Phone, Send, Video, X } from 'lucide-react';
+import { MoreHorizontal, Paperclip, Phone, Send, Video, X } from 'lucide-react';
+import { RECEIPT_LABEL, ReceiptTick } from './ReceiptTick.tsx';
 import type { Attachment, Conversation } from './types.ts';
 
 interface Props {
@@ -93,8 +94,8 @@ export function LiveChatArea({ conversation, typing, draft, onDraftChange, onSen
               side={mine ? 'end' : 'start'}
               author={mine ? undefined : m.author}
               time={m.timestamp}
-              status={mine ? <CheckCheck size={12} aria-hidden /> : undefined}
-              statusLabel={mine ? 'Sent' : undefined}
+              status={mine ? <ReceiptTick receipt={m.receipt} /> : undefined}
+              statusLabel={mine ? RECEIPT_LABEL[m.receipt ?? 'delivered'] : undefined}
               attachments={m.attachments?.map((a) => ({ id: a.id, name: a.name, type: a.type }))}
             >
               {m.text}

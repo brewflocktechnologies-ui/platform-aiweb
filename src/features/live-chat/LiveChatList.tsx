@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Badge, ConversationItem, SearchField, Tabs } from '@brewflocktechnologies-ui/react-components';
-import { CheckCheck, X } from 'lucide-react';
+import { Volume2, VolumeX, X } from 'lucide-react';
+import { RECEIPT_LABEL, ReceiptTick } from './ReceiptTick.tsx';
 import type { Conversation } from './types.ts';
 
 type Filter = 'all' | 'unread' | 'online';
@@ -13,6 +14,8 @@ interface Props {
   /** What the header badge says; the mock chat is the default. */
   readonly badge?: string;
   readonly badgeTone?: 'warning' | 'success' | 'danger';
+  /** The sound switch; left out, the list shows none. */
+  readonly sound?: { readonly on: boolean; readonly toggle: () => void };
 }
 
 export function LiveChatList({
@@ -22,6 +25,7 @@ export function LiveChatList({
   onSelect,
   badge = 'Mock · not connected',
   badgeTone = 'warning',
+  sound,
 }: Props) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -47,7 +51,20 @@ export function LiveChatList({
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-s border-b border-stroke-1 px-m">
         <h2 className="m-0 text-300 font-semibold text-foreground-1">Live Chats</h2>
-        <Badge tone={badgeTone}>{badge}</Badge>
+        <div className="flex items-center gap-xs">
+          {sound ? (
+            <button
+              type="button"
+              onClick={sound.toggle}
+              aria-pressed={sound.on}
+              aria-label={sound.on ? 'Mute message sound' : 'Unmute message sound'}
+              className="grid size-8 cursor-pointer place-items-center rounded-medium border-0 bg-transparent text-foreground-3 hover:bg-background-2"
+            >
+              {sound.on ? <Volume2 size={16} aria-hidden /> : <VolumeX size={16} aria-hidden />}
+            </button>
+          ) : null}
+          <Badge tone={badgeTone}>{badge}</Badge>
+        </div>
       </header>
       <div className="flex shrink-0 flex-col gap-s border-b border-stroke-2 p-s">
         <p className="m-0 text-200 text-foreground-3">{counts.online} online</p>
@@ -99,8 +116,8 @@ export function LiveChatList({
                     unreadLabel={`${c.unread} unread`}
                     selected={c.id === selectedId}
                     sentByMe={last?.sender === 'agent'}
-                    sentIcon={<CheckCheck size={12} aria-hidden />}
-                    sentLabel="Sent"
+                    sentIcon={<ReceiptTick receipt={last?.receipt} />}
+                    sentLabel={RECEIPT_LABEL[last?.receipt ?? 'delivered']}
                     onClick={() => onSelect(c.id)}
                   />
                 </li>

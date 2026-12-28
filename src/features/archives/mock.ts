@@ -84,7 +84,7 @@ export const MOCK_ARCHIVED_CHATS: ArchivedChat[] = [
       email: 'visitor.7482@guest.com',
     },
     technology: {
-      ipAddress: '91.140.42.11',
+      ipAddress: '192.0.2.11',
       os: 'macOS 14.2',
       browser: 'Safari 17.2',
       device: 'MacBook Pro',
@@ -126,7 +126,7 @@ export const MOCK_ARCHIVED_CHATS: ArchivedChat[] = [
       email: 'guest.anonymous@live.net',
     },
     technology: {
-      ipAddress: '194.80.231.5',
+      ipAddress: '198.51.100.5',
       os: 'Windows 11',
       browser: 'Chrome 121.0',
       device: 'Desktop',
@@ -169,7 +169,7 @@ export const MOCK_ARCHIVED_CHATS: ArchivedChat[] = [
       email: 'visitor.may23@gmail.com',
     },
     technology: {
-      ipAddress: '83.21.144.90',
+      ipAddress: '203.0.113.90',
       os: 'Windows 10',
       browser: 'Firefox 114.0',
       device: 'Desktop',
@@ -212,7 +212,7 @@ export const MOCK_ARCHIVED_CHATS: ArchivedChat[] = [
       email: 'visitor.mar23@fastmail.com',
     },
     technology: {
-      ipAddress: '178.43.12.8',
+      ipAddress: '192.0.2.8',
       os: 'Android 13',
       browser: 'Chrome Mobile',
       device: 'Samsung Galaxy S22',
@@ -244,7 +244,7 @@ export const MOCK_ARCHIVED_CHATS: ArchivedChat[] = [
     },
     preChatForm: PRE_CHAT_ELOKI,
     technology: {
-      ipAddress: '87.239.22.104',
+      ipAddress: '198.51.100.104',
       os: 'Windows 10',
       browser: 'Chrome 108.0',
       device: 'Desktop',
@@ -285,7 +285,7 @@ export const MOCK_ARCHIVED_CHATS: ArchivedChat[] = [
     },
     preChatForm: PRE_CHAT_ELOKI,
     technology: {
-      ipAddress: '87.239.22.104',
+      ipAddress: '198.51.100.104',
       os: 'Windows 10',
       browser: 'Chrome 105.0',
       device: 'Desktop',

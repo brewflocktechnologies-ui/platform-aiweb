@@ -17,6 +17,11 @@ export interface ChatSource {
   readonly send: (text: string, attachments?: Attachment[]) => void;
   readonly addNote: (id: string, text: string) => void;
   readonly resolve: (id: string) => void;
+  /** Send a message that was refused again / drop it (message id as in `Message.id`). Left out: nothing fails. */
+  readonly retry?: (messageId: string) => void;
+  readonly discard?: (messageId: string) => void;
+  /** False when files cannot be sent from this source; the default is true. */
+  readonly canAttach?: boolean;
 }
 
 interface Props {
@@ -57,6 +62,9 @@ export function ChatView({ chat, badge, badgeTone, emptyText, children }: Props)
           onDraftChange={setDraft}
           onSend={chat.send}
           onResolve={() => chat.resolve(active.id)}
+          onRetry={chat.retry}
+          onDiscard={chat.discard}
+          canAttach={chat.canAttach}
         />
       ) : (
         <p className="m-0 grid flex-1 place-items-center p-l text-center text-foreground-3">

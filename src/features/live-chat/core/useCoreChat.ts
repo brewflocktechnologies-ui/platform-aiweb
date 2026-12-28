@@ -27,6 +27,19 @@ const QUICK = [
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }).toLowerCase();
 
+/** A message of the agent's on its way to core, or refused by it; it stays until core's copy arrives or the agent discards it. */
+export interface Outgoing {
+  /** Also the `clientMessageId`: core takes a repeat of it as the same message, so a retry cannot post twice. */
+  readonly id: string;
+  readonly conversationId: string;
+  readonly text: string;
+  readonly at: string;
+  state: 'sending' | 'failed';
+  error?: string;
+  /** Core's number for it once accepted. */
+  seq?: number;
+}
+
 /** Sent, delivered or read: where core says the visitor's cursors are for this message. */
 export function receiptOf(meta: CoreConversation, seq: number): Receipt {
   if (seq <= (meta.peerLastReadSeq ?? 0)) return 'read';
@@ -39,6 +52,7 @@ export function toConversation(
   messages: CoreMessage[],
   unread: number,
   notes: ChatNote[],
+  outgoing: readonly Outgoing[] = [],
 ): Conversation {
   const name = meta.customer?.displayName || 'Visitor';
   return {
@@ -62,14 +76,26 @@ export function toConversation(
       tags: [],
     },
     notes,
-    messages: messages.map((m): Message => ({
-      receipt: m.senderType === 'AGENT' ? receiptOf(meta, m.seq) : undefined,
-      id: `m-${m.seq}`,
-      sender: m.senderType === 'AGENT' ? 'agent' : 'visitor',
-      author: m.senderType === 'AGENT' ? 'You' : name,
-      text: m.body,
-      timestamp: clock(m.createdAt),
-    })),
+    messages: messages
+      .map((m): Message => ({
+        receipt: m.senderType === 'AGENT' ? receiptOf(meta, m.seq) : undefined,
+        id: `m-${m.seq}`,
+        sender: m.senderType === 'AGENT' ? 'agent' : 'visitor',
+        author: m.senderType === 'AGENT' ? 'You' : name,
+        text: m.body,
+        timestamp: clock(m.createdAt),
+      }))
+      .concat(
+        outgoing.map((o): Message => ({
+          id: `out-${o.id}`,
+          sender: 'agent',
+          author: 'You',
+          text: o.text,
+          timestamp: clock(o.at),
+          delivery: o.state,
+          error: o.error,
+        })),
+      ),
   };
 }
 
@@ -97,6 +123,7 @@ export function useCoreChat(session: CoreSession) {
   /** The highest seq told to core as received / read, per conversation (core's cursors only move forward). */
   const told = useRef(new Map<string, { delivered: number; read: number }>());
   const notes = useRef(new Map<string, ChatNote[]>());
+  const outbox = useRef(new Map<string, Outgoing>());
   const running = useRef<Promise<void> | undefined>(undefined);
   const again = useRef(false);
 
@@ -132,10 +159,20 @@ export function useCoreChat(session: CoreSession) {
         const last = list.at(-1)?.seq ?? 0;
         if (meta.id === selectedRef.current) seen.current.set(meta.id, last);
         tellCore(meta.id, list);
+        // What core now has is shown from core; the local copy goes
+        const have = new Set(list.map((m) => m.seq));
+        const outgoing = [...outbox.current.values()].filter((o) => o.conversationId === meta.id);
+        for (const o of outgoing) if (o.seq !== undefined && have.has(o.seq)) outbox.current.delete(o.id);
         const unread = list.filter(
           (m) => m.senderType === 'CUSTOMER' && m.seq > (seen.current.get(meta.id) ?? 0),
         ).length;
-        return toConversation(meta, list, unread, notes.current.get(meta.id) ?? []);
+        return toConversation(
+          meta,
+          list,
+          unread,
+          notes.current.get(meta.id) ?? [],
+          outgoing.filter((o) => outbox.current.has(o.id)),
+        );
       }),
     );
   }, [tellCore]);
@@ -250,19 +287,67 @@ export function useCoreChat(session: CoreSession) {
     [publish],
   );
 
+  /** Posts one outgoing message. It shows at once as sending; a refusal leaves it in the thread as not sent, to retry or discard. */
+  const deliver = useCallback(
+    (entry: Outgoing) => {
+      entry.state = 'sending';
+      entry.error = undefined;
+      publish();
+      return call<CoreMessage | null>(
+        'POST',
+        `/workspaces/${session.workspaceId}/conversations/${entry.conversationId}/messages`,
+        { clientMessageId: entry.id, body: entry.text },
+      )
+        .then((message) => {
+          if (typeof message?.seq === 'number') entry.seq = message.seq;
+          else outbox.current.delete(entry.id);
+          return true;
+        })
+        .catch((e: unknown) => {
+          entry.state = 'failed';
+          entry.error = coreErrorText(e, 'Could not send. Check the connection and try again.');
+          return false;
+        })
+        .then((sent) => (sent ? refresh() : publish()));
+    },
+    [call, publish, refresh, session.workspaceId],
+  );
+
   const send = useCallback(
     (text: string) => {
       const id = selectedRef.current;
       const body = text.trim();
       if (!id || !body) return;
-      void call('POST', `/workspaces/${session.workspaceId}/conversations/${id}/messages`, {
-        clientMessageId: crypto.randomUUID(),
-        body,
-      })
-        .then(() => refresh())
-        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      const entry: Outgoing = {
+        id: crypto.randomUUID(),
+        conversationId: id,
+        text: body,
+        at: new Date().toISOString(),
+        state: 'sending',
+      };
+      outbox.current.set(entry.id, entry);
+      void deliver(entry);
     },
-    [call, refresh, session.workspaceId],
+    [deliver],
+  );
+
+  /** Sends a message that was not sent again, with the same id, so it cannot arrive twice. */
+  const retry = useCallback(
+    (messageId: string) => {
+      const entry = outbox.current.get(messageId.replace(/^out-/, ''));
+      if (entry?.state === 'failed') void deliver(entry);
+    },
+    [deliver],
+  );
+
+  const discard = useCallback(
+    (messageId: string) => {
+      const entry = outbox.current.get(messageId.replace(/^out-/, ''));
+      if (entry?.state !== 'failed') return;
+      outbox.current.delete(entry.id);
+      publish();
+    },
+    [publish],
   );
 
   const answerOffer = useCallback(
@@ -332,6 +417,10 @@ export function useCoreChat(session: CoreSession) {
     send,
     addNote,
     resolve,
+    retry,
+    discard,
+    /** Core's chat API here has no attachments: the screen says so instead of dropping them. */
+    canAttach: false,
     state,
     error,
     offers,

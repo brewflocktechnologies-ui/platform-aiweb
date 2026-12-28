@@ -18,6 +18,9 @@ export interface Message {
   attachments?: Attachment[];
   /** Agent messages only; when absent (mock data) the message counts as delivered. */
   receipt?: Receipt;
+  /** A message of this agent that core has not confirmed yet: being sent, or refused (`error` says why). */
+  delivery?: 'sending' | 'failed';
+  error?: string;
 }
 
 export type VisitorStatus = 'online' | 'offline';

@@ -33,6 +33,19 @@ describe('LiveChatList', () => {
     expect(items()).toHaveLength(4);
   });
 
+  it('keeps the list in the one tab panel, so there is no empty panel to Tab into', async () => {
+    setup();
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'All 6' })).toContainElement(
+      screen.getByRole('list', { name: 'Conversations' }),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Online 4' }));
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'Online 4' })).toContainElement(
+      screen.getByRole('list', { name: 'Conversations' }),
+    );
+  });
+
   it('searches names and last messages, and shows an empty state', async () => {
     setup();
     const box = screen.getByRole('searchbox', { name: 'Search chats' });

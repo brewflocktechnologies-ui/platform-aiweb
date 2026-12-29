@@ -36,9 +36,46 @@ class FakeDataTransfer {
   }
 }
 
+function Arriving({ onSend = vi.fn() }: Readonly<{ onSend?: () => void }>) {
+  const [draft, setDraft] = useState('');
+  const [chat, setChat] = useState(byId('live-1'));
+  const add = (sender: 'agent' | 'visitor', text: string) =>
+    setChat((c) => ({
+      ...c,
+      messages: [...c.messages, { id: `new-${text}`, sender, author: 'x', text, timestamp: '9:00 AM' }],
+    }));
+  return (
+    <>
+      <button onClick={() => add('visitor', 'Still there?')}>visitor writes</button>
+      <button onClick={() => add('agent', 'On it')}>agent writes</button>
+      <button onClick={() => setChat(byId('live-2'))}>open another</button>
+      <LiveChatArea
+        conversation={chat}
+        typing={false}
+        draft={draft}
+        onDraftChange={setDraft}
+        onSend={onSend}
+        onResolve={vi.fn()}
+      />
+    </>
+  );
+}
+
 describe('LiveChatArea', () => {
   beforeEach(() => vi.stubGlobal('DataTransfer', FakeDataTransfer));
   afterEach(() => vi.unstubAllGlobals());
+
+  it('announces a visitor message that arrives, but not the history, an agent message or a switch', async () => {
+    renderScreen('/', <Arriving />);
+    const status = () => document.querySelector('[data-slot="message-thread-announcement"]');
+    expect(status()).toBeEmptyDOMElement();
+    await userEvent.click(screen.getByRole('button', { name: 'visitor writes' }));
+    expect(status()).toHaveTextContent('Sarah Jenkins: Still there?');
+    await userEvent.click(screen.getByRole('button', { name: 'agent writes' }));
+    expect(status()).toBeEmptyDOMElement();
+    await userEvent.click(screen.getByRole('button', { name: 'open another' }));
+    expect(status()).toBeEmptyDOMElement();
+  });
 
   it('shows the visitor, online status and the messages, with attachments and sent ticks', () => {
     renderScreen('/', <Harness />);

@@ -144,7 +144,9 @@ export function SignInPage({ mode }: Readonly<{ mode: 'signin' | 'signup' }>) {
           showIcon={<IconEye />}
           hideIcon={<IconEye />}
         />
-        {mode === 'signin' ? <Checkbox label="Remember me" name="remember" /> : null}
+        {mode === 'signin' ? (
+          <Checkbox label="Remember me" name="remember" className="[&_[data-slot=field-label]]:py-0.5" />
+        ) : null}
       </AuthCard>
     </AuthLayout>
   );

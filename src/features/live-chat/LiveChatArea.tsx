@@ -55,6 +55,18 @@ export function LiveChatArea({
 }: Props) {
   const toast = useToast();
   const [pending, setPending] = useState<Attachment[]>([]);
+  // Screen readers hear a visitor's new message as it arrives (not the ones already there when a chat is opened)
+  const newest = conversation.messages.at(-1);
+  const [seen, setSeen] = useState({ chat: conversation.id, message: newest?.id });
+  const [arrived, setArrived] = useState('');
+  if (seen.chat !== conversation.id || seen.message !== newest?.id) {
+    setSeen({ chat: conversation.id, message: newest?.id });
+    setArrived(
+      seen.chat === conversation.id && newest?.sender === 'visitor'
+        ? `${conversation.name}: ${newest.text}`
+        : '',
+    );
+  }
   const status = typing
     ? `${conversation.name} is typing…`
     : conversation.status === 'online'
@@ -120,7 +132,7 @@ export function LiveChatArea({
       <MessageThread
         label={`Message thread with ${conversation.name}`}
         scrollKey={`${conversation.id}-${conversation.messages.length}-${typing}`}
-        announcement={typing ? `${conversation.name} is typing` : ''}
+        announcement={typing ? `${conversation.name} is typing` : arrived}
       >
         {conversation.messages.length === 0 ? (
           <p className="m-0 self-center text-foreground-3">

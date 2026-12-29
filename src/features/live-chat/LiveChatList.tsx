@@ -12,6 +12,12 @@ import type { Conversation } from './types.ts';
 
 type Filter = 'all' | 'unread' | 'online';
 
+const FILTERS: readonly { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'unread', label: 'Unread' },
+  { value: 'online', label: 'Online' },
+];
+
 interface Props {
   readonly conversations: readonly Conversation[];
   readonly selectedId: string;
@@ -56,6 +62,45 @@ export function LiveChatList({
     });
   }, [conversations, search, filter]);
 
+  const body = (
+    <>
+      {list.length === 0 ? (
+        <p className="m-0 p-l text-center text-foreground-3">
+          {conversations.length === 0
+            ? 'Waiting for visitors to start a chat.'
+            : 'No chats match your filter.'}
+        </p>
+      ) : (
+        <ul aria-label="Conversations" className="m-0 list-none p-0">
+          {list.map((c) => {
+            const last = c.messages.at(-1);
+            return (
+              <li key={c.id}>
+                <ConversationItem
+                  name={c.name}
+                  presence={c.status}
+                  presenceLabel={c.status === 'online' ? 'Online' : 'Offline'}
+                  time={last?.timestamp}
+                  preview={last?.text}
+                  emptyPreview="No messages yet"
+                  typing={typing[c.id] === true}
+                  typingLabel="typing"
+                  unread={c.unread}
+                  unreadLabel={`${c.unread} unread`}
+                  selected={c.id === selectedId}
+                  sentByMe={last?.sender === 'agent'}
+                  sentIcon={<ReceiptTick receipt={last?.receipt} />}
+                  sentLabel={RECEIPT_LABEL[last?.receipt ?? 'delivered']}
+                  onClick={() => onSelect(c.id)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+
   return (
     <section
       aria-label="Live chats"
@@ -83,7 +128,7 @@ export function LiveChatList({
                   <button
                     type="button"
                     aria-label="Connection details"
-                    className="inline-grid size-4 cursor-pointer place-items-center rounded-medium border-0 bg-transparent p-0 text-current focus-visible:focus-ring"
+                    className="-m-1 inline-grid size-6 cursor-pointer place-items-center rounded-medium border-0 bg-transparent p-0 text-current focus-visible:focus-ring"
                   >
                     <Info size={14} aria-hidden />
                   </button>
@@ -110,49 +155,15 @@ export function LiveChatList({
         label="Filter chats"
         value={filter}
         onValueChange={(value) => setFilter(value as Filter)}
-        items={[
-          { value: 'all', label: `All ${counts.all}` },
-          { value: 'unread', label: `Unread ${counts.unread}` },
-          { value: 'online', label: `Online ${counts.online}` },
-        ]}
+        items={FILTERS.map(({ value, label }) => ({
+          value,
+          label: `${label} ${counts[value]}`,
+          content: value === filter ? body : undefined,
+        }))}
+        className="min-h-0 flex-1"
         headerClassName="shrink-0 border-b border-stroke-2 px-s"
+        panelClassName="overflow-y-auto"
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {list.length === 0 ? (
-          <p className="m-0 p-l text-center text-foreground-3">
-            {conversations.length === 0
-              ? 'Waiting for visitors to start a chat.'
-              : 'No chats match your filter.'}
-          </p>
-        ) : (
-          <ul aria-label="Conversations" className="m-0 list-none p-0">
-            {list.map((c) => {
-              const last = c.messages.at(-1);
-              return (
-                <li key={c.id}>
-                  <ConversationItem
-                    name={c.name}
-                    presence={c.status}
-                    presenceLabel={c.status === 'online' ? 'Online' : 'Offline'}
-                    time={last?.timestamp}
-                    preview={last?.text}
-                    emptyPreview="No messages yet"
-                    typing={typing[c.id] === true}
-                    typingLabel="typing"
-                    unread={c.unread}
-                    unreadLabel={`${c.unread} unread`}
-                    selected={c.id === selectedId}
-                    sentByMe={last?.sender === 'agent'}
-                    sentIcon={<ReceiptTick receipt={last?.receipt} />}
-                    sentLabel={RECEIPT_LABEL[last?.receipt ?? 'delivered']}
-                    onClick={() => onSelect(c.id)}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
     </section>
   );
 }

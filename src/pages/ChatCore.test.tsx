@@ -194,7 +194,7 @@ describe('Chat (connected to platform-core, dev only)', () => {
   it('shows no session banner while the token works', async () => {
     renderScreen('/chat', <ChatPage />);
     await connect();
-    expect(screen.queryByRole('alert', { name: 'Session expired' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Session expired' })).not.toBeInTheDocument();
   });
 
   it('asks for a new token when the session expired, shows Error, and reconnects with it', async () => {
@@ -203,7 +203,7 @@ describe('Chat (connected to platform-core, dev only)', () => {
     vi.mocked(useCoreChat).mockReturnValue({ ...base, expired: true, error: TOKEN_EXPIRED });
     renderScreen('/chat', <ChatPage />);
     await connect();
-    expect(screen.getByRole('alert', { name: 'Session expired' })).toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Session expired' })).toBeInTheDocument();
     expect(screen.getByText('Error').closest('[data-slot="badge"]')).toHaveAttribute('data-tone', 'danger');
     await userEvent.type(screen.getByLabelText(/New agent access token/), ' fresh ');
     await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }));

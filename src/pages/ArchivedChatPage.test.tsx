@@ -211,13 +211,13 @@ describe('Archived chat, live (dev, platform-core)', () => {
     await screen.findByText('2 chats loaded');
     reply['/workspaces/w-1/conversations'] = [[401, {}]];
     await userEvent.click(screen.getByRole('button', { name: 'Refresh archive' }));
-    const alert = await screen.findByRole('alert', { name: 'Session expired' });
+    const alert = await screen.findByRole('form', { name: 'Session expired' });
     expect(alert).toHaveTextContent('The closed chats already loaded stay as they are.');
     expect(rows()).toHaveLength(2);
     await userEvent.type(screen.getByLabelText(/New supervisor access token/), 'fresh');
     await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
     await waitFor(() =>
-      expect(screen.queryByRole('alert', { name: 'Session expired' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('form', { name: 'Session expired' })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
   });

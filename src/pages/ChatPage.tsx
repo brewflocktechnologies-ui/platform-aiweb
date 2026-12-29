@@ -4,6 +4,7 @@ import { ChatView } from '../features/live-chat/ChatView.tsx';
 import type { CoreSession } from '../features/live-chat/core/api.ts';
 import { ConnectPanel } from '../features/live-chat/core/ConnectPanel.tsx';
 import { OfferPopup } from '../features/live-chat/core/OfferPopup.tsx';
+import { SessionExpired } from '../features/live-chat/core/SessionExpired.tsx';
 import { useCoreChat } from '../features/live-chat/core/useCoreChat.ts';
 import { useLiveChat } from '../features/live-chat/useLiveChat.ts';
 
@@ -17,13 +18,19 @@ function MockChat({ onConnect }: { readonly onConnect?: (session: CoreSession) =
 function CoreChat({
   session,
   onDisconnect,
+  onReconnect,
 }: {
   readonly session: CoreSession;
   readonly onDisconnect: () => void;
+  readonly onReconnect: (token: string) => void;
 }) {
   const chat = useCoreChat(session);
   const live = chat.state.value === 'live';
-  const failed = Boolean(chat.error) || chat.state.value === 'disconnected' || chat.state.value === 'revoked';
+  const failed =
+    chat.expired ||
+    Boolean(chat.error) ||
+    chat.state.value === 'disconnected' ||
+    chat.state.value === 'revoked';
   // The header says only Live, Connecting or Error; the detail is behind the info icon
   const detail = [
     live ? 'Connected to platform-core' : `Connection: ${chat.state.value}`,
@@ -40,6 +47,7 @@ function CoreChat({
       badgeDetail={detail}
       emptyText="Connected as an agent. When a visitor starts a chat you get an offer to accept here."
     >
+      {chat.expired ? <SessionExpired onReconnect={onReconnect} /> : null}
       <OfferPopup
         offers={chat.offers}
         notice={chat.notice}
@@ -64,6 +72,14 @@ function CoreChat({
  */
 export function ChatPage() {
   const [session, setSession] = useState<CoreSession | null>(null);
-  if (session) return <CoreChat session={session} onDisconnect={() => setSession(null)} />;
+  if (session)
+    return (
+      <CoreChat
+        session={session}
+        onDisconnect={() => setSession(null)}
+        // Same chats, new token: the session object changes, the screen and its state stay
+        onReconnect={(token) => setSession((current) => current && { ...current, token })}
+      />
+    );
   return <MockChat onConnect={import.meta.env.DEV ? setSession : undefined} />;
 }

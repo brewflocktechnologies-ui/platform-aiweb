@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatNote, Conversation, Message, Receipt } from '../types.ts';
 import {
+  CoreError,
   coreClient,
   coreErrorText,
   offerIsGone,
+  TOKEN_EXPIRED,
+  type CoreCall,
   type CoreAgent,
   type CoreConversation,
   type CoreMessage,
@@ -16,6 +19,11 @@ import { realtime, type RealtimeState } from './realtime.ts';
 
 export const HEARTBEAT_MS = 15_000;
 export const POLL_MS = 5_000;
+/** A refresh that failed is tried again after this, doubling up to the longest wait. */
+export const RETRY_MIN_MS = 2_000;
+export const RETRY_MAX_MS = 30_000;
+/** At most this many conversations have their messages fetched at the same time. */
+const FETCH_AT_ONCE = 4;
 /** A drop of the live connection is shown only if it lasts this long; a blip that heals by itself is not news. */
 export const DROP_SHOWN_AFTER_MS = 3_000;
 /** Core sends no typing events. */
@@ -28,6 +36,19 @@ const QUICK = [
 ];
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }).toLowerCase();
+
+/** Runs `fn` for every item, at most `size` at the same time. */
+async function inBatches<T>(items: readonly T[], size: number, fn: (item: T) => Promise<void>) {
+  const queue = [...items];
+  const lane = async () => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await fn(item);
+  };
+  await Promise.all(Array.from({ length: Math.min(size, queue.length) }, lane));
+}
+
+/** What to show for a failure: core's words for a refusal, else the message. */
+const describe = (e: unknown) =>
+  e instanceof CoreError ? coreErrorText(e, e.message) : e instanceof Error ? e.message : String(e);
 
 /** A message of the agent's on its way to core, or refused by it; it stays until core's copy arrives or the agent discards it. */
 export interface Outgoing {
@@ -107,7 +128,25 @@ export function toConversation(
  * the agent accepts or declines; an offer taken by someone else, or that ran out, goes with a note.
  */
 export function useCoreChat(session: CoreSession) {
-  const call = useMemo(() => coreClient(session), [session]);
+  // A 401 on any call means the pasted access token ran out: remember it for this token, so the traffic that cannot
+  // work stops and the screen can ask for a new token. A new token (a new session object) clears it by itself.
+  const [expiredToken, setExpiredToken] = useState('');
+  const expiredRef = useRef('');
+  const expired = expiredToken === session.token;
+  const call = useMemo<CoreCall>(() => {
+    const client = coreClient(session);
+    return async <T = unknown>(method: string, path: string, body?: unknown): Promise<T> => {
+      try {
+        return await client<T>(method, path, body);
+      } catch (e) {
+        if (e instanceof CoreError && e.status === 401) {
+          expiredRef.current = session.token;
+          setExpiredToken(session.token);
+        }
+        throw e;
+      }
+    };
+  }, [session]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [state, setState] = useState<{ value: RealtimeState; why?: string }>({ value: 'connecting' });
@@ -128,6 +167,9 @@ export function useCoreChat(session: CoreSession) {
   const outbox = useRef(new Map<string, Outgoing>());
   const running = useRef<Promise<void> | undefined>(undefined);
   const again = useRef(false);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const failures = useRef(0);
+  const refreshRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   /** Tells core, so the visitor's ticks turn: what arrived is delivered; what is open on screen is read. */
   const tellCore = useCallback(
@@ -209,46 +251,77 @@ export function useCoreChat(session: CoreSession) {
     const mine = (await call<{ items: CoreConversation[] }>('GET', '/agents/me/conversations')).items.filter(
       (c) => c.lifecycle === 'OPEN',
     );
-    metas.current = new Map(mine.map((c) => [c.id, c]));
-    for (const meta of mine) {
+    // One conversation that cannot be read must not stop the others: it keeps what it had (or leaves, when it is
+    // no longer ours) and is tried again, while the rest update at once.
+    const gone = new Set<string>();
+    let failed = 0;
+    await inBatches(mine, FETCH_AT_ONCE, async (meta) => {
       const have = messages.current.get(meta.id) ?? new Map<number, CoreMessage>();
       messages.current.set(meta.id, have);
-      let page: CoreMessagePage;
-      do {
-        const after = Math.max(0, ...have.keys());
-        page = await call<CoreMessagePage>(
-          'GET',
-          `${ws}/conversations/${meta.id}/messages?afterSeq=${after}`,
-        );
-        for (const message of page.items) have.set(message.seq, message);
-      } while (page.hasMore);
-    }
+      try {
+        let page: CoreMessagePage;
+        do {
+          const after = Math.max(0, ...have.keys());
+          page = await call<CoreMessagePage>(
+            'GET',
+            `${ws}/conversations/${meta.id}/messages?afterSeq=${after}`,
+          );
+          for (const message of page.items) have.set(message.seq, message);
+        } while (page.hasMore);
+      } catch (e) {
+        if (e instanceof CoreError && e.status === 401) throw e; // the whole session is gone
+        if (e instanceof CoreError && (e.status === 403 || e.status === 404)) gone.add(meta.id);
+        else failed++;
+      }
+    });
+    metas.current = new Map(mine.filter((c) => !gone.has(c.id)).map((c) => [c.id, c]));
     if (selectedRef.current && !metas.current.has(selectedRef.current)) selectedRef.current = '';
     publish();
+    return failed;
   }, [call, publish, session.workspaceId]);
 
   /** One run at a time; a call during a run causes one more run after it. */
   const refresh = useCallback(() => {
     again.current = true;
     running.current ??= (async () => {
+      let retry = false;
       try {
         while (again.current) {
           again.current = false;
-          await work();
-          setError('');
+          const failed = await work();
+          retry = failed > 0;
+          if (retry) setError(`Could not update ${failed} chat${failed === 1 ? '' : 's'}. Retrying…`);
+          else {
+            setError('');
+            failures.current = 0;
+          }
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(describe(e));
+        // An expired token cannot be mended by trying again; anything else may be
+        retry = !(e instanceof CoreError && e.status === 401);
       } finally {
         running.current = undefined;
+      }
+      if (retry) {
+        // The socket only says when something changed; if the fetch after it failed, nothing else would fetch again
+        clearTimeout(retryTimer.current);
+        const wait = Math.min(RETRY_MIN_MS * 2 ** failures.current++, RETRY_MAX_MS);
+        retryTimer.current = setTimeout(() => void refreshRef.current?.(), wait);
       }
     })();
     return running.current;
   }, [work]);
 
   useEffect(() => {
+    refreshRef.current = refresh;
+  }, [refresh]);
+
+  useEffect(() => {
     const tab = crypto.randomUUID();
-    const heartbeat = () => call('PUT', `/agents/me/sessions/${tab}`).catch(() => undefined);
+    const dead = () => expiredRef.current === session.token;
+    const heartbeat = () =>
+      dead() ? undefined : call('PUT', `/agents/me/sessions/${tab}`).catch(() => undefined);
     let current: RealtimeState = 'connecting';
     let shown: RealtimeState = 'connecting';
     let drop: ReturnType<typeof setTimeout> | undefined;
@@ -257,12 +330,12 @@ export function useCoreChat(session: CoreSession) {
         await call<CoreAgent>('PUT', '/agents/me/status', { status: 'AVAILABLE' });
         await heartbeat();
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(describe(e));
       }
     })();
     const beat = setInterval(() => void heartbeat(), HEARTBEAT_MS);
     const poll = setInterval(() => {
-      if (current !== 'live') void refresh();
+      if (current !== 'live' && !dead()) void refresh();
     }, POLL_MS);
     const live = realtime({
       getToken: () => call<CoreRealtimeToken>('POST', '/agents/me/realtime/token'),
@@ -271,6 +344,11 @@ export function useCoreChat(session: CoreSession) {
       onPing: () => void heartbeat(),
       onState: (value, why) => {
         current = value;
+        // Core ended the session (or refused the token): only a new token helps
+        if (value === 'revoked') {
+          expiredRef.current = session.token;
+          setExpiredToken(session.token);
+        }
         clearTimeout(drop);
         const blip = shown === 'live' && (value === 'connecting' || value === 'disconnected');
         if (blip) {
@@ -287,12 +365,13 @@ export function useCoreChat(session: CoreSession) {
     void refresh();
     return () => {
       clearTimeout(drop);
+      clearTimeout(retryTimer.current);
       clearInterval(beat);
       clearInterval(poll);
       live.stop();
       void call('DELETE', `/agents/me/sessions/${tab}`).catch(() => undefined);
     };
-  }, [call, refresh]);
+  }, [call, refresh, session.token]);
 
   const select = useCallback(
     (id: string) => {
@@ -437,7 +516,8 @@ export function useCoreChat(session: CoreSession) {
     /** Core's chat API here has no attachments: the screen says so instead of dropping them. */
     canAttach: false,
     state,
-    error,
+    error: expired ? TOKEN_EXPIRED : error,
+    expired,
     offers,
     acceptOffer,
     declineOffer,

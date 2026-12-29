@@ -1,7 +1,7 @@
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoreOffer, CoreSession } from '../features/live-chat/core/api.ts';
+import { TOKEN_EXPIRED, type CoreOffer, type CoreSession } from '../features/live-chat/core/api.ts';
 import type { RealtimeState } from '../features/live-chat/core/realtime.ts';
 import { useCoreChat } from '../features/live-chat/core/useCoreChat.ts';
 import { MOCK_CONVERSATIONS } from '../features/live-chat/mock.ts';
@@ -36,6 +36,7 @@ function core(value: RealtimeState, error = '', offers: CoreOffer[] = [], notice
     retry: vi.fn(),
     discard: vi.fn(),
     canAttach: false,
+    expired: false,
     state: { value },
     error,
     offers,
@@ -188,6 +189,25 @@ describe('Chat (connected to platform-core, dev only)', () => {
   it('gives the mock chat no info icon', () => {
     renderScreen('/chat', <ChatPage />);
     expect(screen.queryByRole('button', { name: 'Connection details' })).not.toBeInTheDocument();
+  });
+
+  it('shows no session banner while the token works', async () => {
+    renderScreen('/chat', <ChatPage />);
+    await connect();
+    expect(screen.queryByRole('alert', { name: 'Session expired' })).not.toBeInTheDocument();
+  });
+
+  it('asks for a new token when the session expired, shows Error, and reconnects with it', async () => {
+    core('live');
+    const base = vi.mocked(useCoreChat)({} as CoreSession);
+    vi.mocked(useCoreChat).mockReturnValue({ ...base, expired: true, error: TOKEN_EXPIRED });
+    renderScreen('/chat', <ChatPage />);
+    await connect();
+    expect(screen.getByRole('alert', { name: 'Session expired' })).toBeInTheDocument();
+    expect(screen.getByText('Error').closest('[data-slot="badge"]')).toHaveAttribute('data-tone', 'danger');
+    await userEvent.type(screen.getByLabelText(/New agent access token/), ' fresh ');
+    await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(useCoreChat).toHaveBeenLastCalledWith({ token: 'fresh', tenantId: 't-1', workspaceId: 'w-1' });
   });
 
   it('disconnects back to the mock chat', async () => {

@@ -91,6 +91,9 @@ export function coreClient(session: CoreSession): CoreCall {
   };
 }
 
+/** The words for a 401: the pasted access token ran out. aiweb has no sign-in yet, so the way on is a new token. */
+export const TOKEN_EXPIRED = 'Your access token expired. Connect again with a new one.';
+
 /** What each refusal of platform-core means to the agent, in plain words (the same as the agent dashboard says). */
 const WORDS: Record<string, string> = {
   CHAT_NOT_FOUND: 'It no longer exists, or you are not enrolled as an agent here.',
@@ -109,7 +112,7 @@ const WORDS: Record<string, string> = {
 export function coreErrorText(error: unknown, fallback: string): string {
   if (!(error instanceof CoreError)) return fallback;
   if (error.code && WORDS[error.code]) return WORDS[error.code]!;
-  if (error.status === 401) return 'Your access token expired. Connect again with a new one.';
+  if (error.status === 401) return TOKEN_EXPIRED;
   if (error.status === 403) return 'You are not allowed to do this.';
   if (error.status === 404) return 'It no longer exists.';
   if (error.status === 409 || error.status === 422) return error.message;

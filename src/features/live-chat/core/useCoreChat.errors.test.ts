@@ -67,7 +67,7 @@ describe('useCoreChat with failures that are not Errors', () => {
     expect(result.current.error).toBe('plain failure');
   });
 
-  it('publishes a conversation whose messages are not fetched yet', async () => {
+  it("publishes the list only when every conversation's page has arrived", async () => {
     let release: (value: unknown) => void = () => undefined;
     vi.mocked(coreClient).mockReturnValue(((method: string, path: string) => {
       if (path === '/agents/me/offers') return Promise.resolve({ items: [] });
@@ -85,10 +85,12 @@ describe('useCoreChat with failures that are not Errors', () => {
     }) as unknown as ReturnType<typeof coreClient>);
     const { result } = renderHook(() => useCoreChat(session));
     await settle();
-    act(() => result.current.select('c-2'));
-    expect(result.current.conversations.map((c) => c.id)).toEqual(['c-1', 'c-2']);
-    expect(result.current.conversations[1]!.messages).toEqual([]);
+    // the pages are fetched side by side: nothing is shown until the slow one is in
+    expect(result.current.conversations).toEqual([]);
     release({ items: [], hasMore: false });
     await settle();
+    expect(result.current.conversations.map((c) => c.id)).toEqual(['c-1', 'c-2']);
+    act(() => result.current.select('c-2'));
+    expect(result.current.conversations[1]!.messages).toEqual([]);
   });
 });

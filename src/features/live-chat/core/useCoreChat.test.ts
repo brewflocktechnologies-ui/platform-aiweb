@@ -1,12 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreConversation, CoreMessage, CoreOffer, CoreSession } from './api.ts';
-import { CoreError, coreErrorText } from './api.ts';
+import { CoreError, TOKEN_EXPIRED, coreErrorText } from './api.ts';
 import { realtime, type RealtimeOptions } from './realtime.ts';
 import {
   DROP_SHOWN_AFTER_MS,
   HEARTBEAT_MS,
   POLL_MS,
+  RETRY_MAX_MS,
+  RETRY_MIN_MS,
   receiptOf,
   toConversation,
   useCoreChat,
@@ -534,6 +536,174 @@ describe('useCoreChat', () => {
     });
   });
 
+  describe('conversations that cannot be read', () => {
+    const MSGS = (id: string) => `/workspaces/w-1/conversations/${id}/messages`;
+    const fetches = (id: string) => calls('GET', new RegExp(`^${MSGS(id)}`)).length;
+    async function two() {
+      backend.conversations = [conv('c-1'), conv('c-2')];
+      backend.messages = { 'c-1': [msg(1, 'CUSTOMER', 'a')], 'c-2': [msg(1, 'CUSTOMER', 'b')] };
+    }
+
+    it('updates the others when one fails, says so, retries and recovers', async () => {
+      await two();
+      backend.fail[`GET ${MSGS('c-2')}`] = 1;
+      const { result } = await mount();
+      expect(result.current.conversations.map((c) => c.id)).toEqual(['c-1', 'c-2']);
+      expect(result.current.conversations[0]!.messages).toHaveLength(1);
+      expect(result.current.conversations[1]!.messages).toEqual([]);
+      expect(result.current.error).toBe('Could not update 1 chat. Retrying…');
+      await act(() => vi.advanceTimersByTimeAsync(RETRY_MIN_MS));
+      expect(result.current.conversations[1]!.messages).toHaveLength(1);
+      expect(result.current.error).toBe('');
+    });
+
+    it('counts several failed chats in the plural', async () => {
+      await two();
+      backend.fail['/messages'] = 2;
+      const { result } = await mount();
+      expect(result.current.error).toBe('Could not update 2 chats. Retrying…');
+    });
+
+    it.each([403, 404])('drops a chat that answers %i, without an error or a retry', async (status) => {
+      await two();
+      backend.reply[`GET ${MSGS('c-2')}`] = [status, {}];
+      const { result } = await mount();
+      act(() => rt.onState('live'));
+      expect(result.current.conversations.map((c) => c.id)).toEqual(['c-1']);
+      expect(result.current.error).toBe('');
+      const before = fetches('c-2');
+      await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 2));
+      expect(fetches('c-2')).toBe(before);
+    });
+
+    it('selects another chat when the selected one is dropped', async () => {
+      await two();
+      backend.reply[`GET ${MSGS('c-1')}`] = [404, {}];
+      const { result } = await mount();
+      expect(result.current.selectedId).toBe('c-2');
+    });
+
+    it('treats a 401 as an expired token and does not retry', async () => {
+      await two();
+      backend.reply[`GET ${MSGS('c-2')}`] = [401, {}];
+      const { result } = await mount();
+      act(() => rt.onState('live'));
+      expect(result.current.expired).toBe(true);
+      expect(result.current.error).toBe(TOKEN_EXPIRED);
+      const before = fetches('c-2');
+      await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 2));
+      expect(fetches('c-2')).toBe(before);
+    });
+  });
+
+  describe('retrying a failed refresh', () => {
+    const MSGS = '/workspaces/w-1/conversations/c-1/messages';
+    const fetches = () => calls('GET', new RegExp(`^${MSGS}`)).length;
+    async function failing() {
+      backend.conversations = [conv('c-1')];
+      backend.messages = { 'c-1': [msg(1, 'CUSTOMER', 'a')] };
+      backend.fail[`GET ${MSGS}`] = 100;
+      const hook = await mount();
+      act(() => rt.onState('live'));
+      return hook;
+    }
+    const at = async (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    it('doubles the wait each time and caps it', async () => {
+      await failing();
+      let count = fetches();
+      expect(count).toBe(1);
+      for (const wait of [2000, 4000, 8000, 16000, RETRY_MAX_MS, RETRY_MAX_MS]) {
+        await at(wait - 1);
+        expect(fetches()).toBe(count);
+        await at(1);
+        expect(fetches()).toBe(++count);
+      }
+      expect(RETRY_MIN_MS).toBe(2000);
+    });
+
+    it('starts again from the shortest wait after a success, and clears the error', async () => {
+      const { result } = await failing();
+      await at(RETRY_MIN_MS);
+      backend.fail = {};
+      await at(RETRY_MIN_MS * 2);
+      expect(result.current.error).toBe('');
+      backend.fail[`GET ${MSGS}`] = 100;
+      await act(async () => {
+        rt.onEvent();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const count = fetches();
+      await at(RETRY_MIN_MS - 1);
+      expect(fetches()).toBe(count);
+      await at(1);
+      expect(fetches()).toBe(count + 1);
+    });
+
+    it('retries a refresh that failed for another reason, such as the offers call', async () => {
+      backend.fail['GET /agents/me/offers'] = 1;
+      const { result } = await mount();
+      expect(result.current.error).toBe('500 boom');
+      await act(() => vi.advanceTimersByTimeAsync(RETRY_MIN_MS));
+      expect(result.current.error).toBe('');
+    });
+
+    it('does not retry after a 401', async () => {
+      backend.reply['GET /agents/me/offers'] = [401, {}];
+      await mount();
+      const count = calls('GET', '/agents/me/offers').length;
+      await at(RETRY_MAX_MS * 3);
+      expect(calls('GET', '/agents/me/offers')).toHaveLength(count);
+    });
+
+    it('stops the retry timer on unmount', async () => {
+      const { unmount } = await failing();
+      unmount();
+      const total = requests.length;
+      await at(RETRY_MAX_MS * 3);
+      expect(requests.length).toBe(total);
+    });
+  });
+
+  describe('an expired access token', () => {
+    it('is set by a 401 on any call, and stops the heartbeat and the polling', async () => {
+      const { result } = await mount();
+      expect(result.current.expired).toBe(false);
+      backend.reply['GET /agents/me/offers'] = [401, {}];
+      await act(async () => {
+        rt.onEvent();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.expired).toBe(true);
+      expect(result.current.error).toBe(TOKEN_EXPIRED);
+      const beats = calls('PUT', /^\/agents\/me\/sessions\//).length;
+      const polls = calls('GET', '/agents/me/offers').length;
+      await act(() => vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3));
+      act(() => rt.onPing?.());
+      await settle();
+      expect(calls('PUT', /^\/agents\/me\/sessions\//)).toHaveLength(beats);
+      expect(calls('GET', '/agents/me/offers')).toHaveLength(polls);
+    });
+
+    it('is set by a revoked realtime state', async () => {
+      const { result } = await mount();
+      act(() => rt.onState('revoked', 'closed by the server (4500)'));
+      expect(result.current.expired).toBe(true);
+      expect(result.current.error).toBe(TOKEN_EXPIRED);
+    });
+
+    it('goes away with a new token', async () => {
+      const { result, rerender } = renderHook(({ s }) => useCoreChat(s), { initialProps: { s: session } });
+      await settle();
+      act(() => rt.onState('revoked'));
+      expect(result.current.expired).toBe(true);
+      rerender({ s: { ...session, token: 'tok-2' } });
+      await settle();
+      expect(result.current.expired).toBe(false);
+      expect(result.current.error).toBe('');
+    });
+  });
+
   describe('the agent status', () => {
     const refreshNow = () =>
       act(async () => {
@@ -766,7 +936,8 @@ describe('useCoreChat', () => {
       }
       const failed = await fail(hook);
       expect(failed).toMatchObject({ text: 'x', delivery: 'failed', error: text });
-      expect(hook.result.current.error).toBe('');
+      expect(hook.result.current.error).toBe(reply?.[0] === 401 ? TOKEN_EXPIRED : '');
+      expect(hook.result.current.expired).toBe(reply?.[0] === 401);
     });
 
     it("retries with the same clientMessageId and shows core's message once", async () => {

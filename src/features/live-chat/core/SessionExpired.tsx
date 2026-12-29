@@ -6,13 +6,21 @@ import { TOKEN_EXPIRED } from './api.ts';
 interface Props {
   /** Carries on with the same chats and unsent messages, under a new access token. */
   readonly onReconnect: (token: string) => void;
+  /** What stays as it is, when it differs from the live chat's open chats and unsent messages. */
+  readonly keeps?: string;
+  /** Whose token it is (default: an agent's). */
+  readonly whose?: 'agent' | 'supervisor';
 }
 
 /**
  * Dev only: the pasted access token ran out (aiweb has no sign-in yet, so it cannot be renewed here). Asks for a new
  * one and keeps the open conversations, drafts and unsent messages as they are.
  */
-export function SessionExpired({ onReconnect }: Props) {
+export function SessionExpired({
+  onReconnect,
+  keeps = 'Your chats and unsent messages stay as they are.',
+  whose = 'agent',
+}: Props) {
   const [blank, setBlank] = useState(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -31,10 +39,10 @@ export function SessionExpired({ onReconnect }: Props) {
     >
       <strong>Session expired</strong>
       <p className="m-0 text-foreground-3">
-        {TOKEN_EXPIRED} Your chats and unsent messages stay as they are.
+        {TOKEN_EXPIRED} {keeps}
       </p>
       <PasswordField
-        label="New agent access token"
+        label={`New ${whose} access token`}
         name="token"
         autoComplete="off"
         required

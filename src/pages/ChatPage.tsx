@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { Button } from '@brewflocktechnologies-ui/react-components';
 import { ChatView } from '../features/live-chat/ChatView.tsx';
 import type { CoreSession } from '../features/live-chat/core/api.ts';
 import { ConnectPanel } from '../features/live-chat/core/ConnectPanel.tsx';
+import { useCoreSessions } from '../features/live-chat/core/CoreSessions.tsx';
 import { OfferPopup } from '../features/live-chat/core/OfferPopup.tsx';
 import { SessionExpired } from '../features/live-chat/core/SessionExpired.tsx';
 import { useCoreChat } from '../features/live-chat/core/useCoreChat.ts';
@@ -71,14 +71,14 @@ function CoreChat({
  * (`pnpm dev`) it can instead connect to a local platform-core with an agent's token and talk to the chat widget over Centrifugo.
  */
 export function ChatPage() {
-  const [session, setSession] = useState<CoreSession | null>(null);
+  const { chat: session, setChat: setSession } = useCoreSessions();
   if (session)
     return (
       <CoreChat
         session={session}
         onDisconnect={() => setSession(null)}
         // Same chats, new token: the session object changes, the screen and its state stay
-        onReconnect={(token) => setSession((current) => current && { ...current, token })}
+        onReconnect={(token) => setSession({ ...session, token })}
       />
     );
   return <MockChat onConnect={import.meta.env.DEV ? setSession : undefined} />;

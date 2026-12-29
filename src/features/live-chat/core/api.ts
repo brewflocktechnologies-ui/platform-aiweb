@@ -27,7 +27,14 @@ export interface CoreConversation {
   id: string;
   subject?: string;
   lifecycle: 'OPEN' | 'CLOSED';
-  customer?: { displayName?: string };
+  customer?: { contactId?: string; displayName?: string };
+  inboxId?: string;
+  lastMessageSeq?: number;
+  lastMessageAt?: string;
+  createdAt?: string;
+  closedAt?: string;
+  closeReason?: 'CUSTOMER_CLOSED' | 'AGENT_CLOSED' | 'SUPERVISOR_CLOSED';
+  assignedAgentUserId?: string;
   /** The visitor's cursors: the highest message seq they have received and opened (0 when none). */
   peerLastReadSeq?: number;
   peerLastDeliveredSeq?: number;
@@ -93,6 +100,10 @@ export function coreClient(session: CoreSession): CoreCall {
 
 /** The words for a 401: the pasted access token ran out. aiweb has no sign-in yet, so the way on is a new token. */
 export const TOKEN_EXPIRED = 'Your access token expired. Connect again with a new one.';
+
+/** The words for a 403 on the closed-chat list: only a supervisor (workspace admin) may list them. */
+export const ARCHIVE_FORBIDDEN =
+  'This token cannot list closed chats. The archive needs a workspace-admin (supervisor) token.';
 
 /** What each refusal of platform-core means to the agent, in plain words (the same as the agent dashboard says). */
 const WORDS: Record<string, string> = {

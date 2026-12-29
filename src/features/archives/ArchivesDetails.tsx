@@ -25,7 +25,7 @@ export const detailsTabs = [
   { value: 'apps', label: 'Apps & Integrations', icon: <AppWindow size={14} aria-hidden /> },
 ] as const;
 
-function InfoTab({ chat }: Readonly<{ chat: ArchivedChat }>) {
+function InfoTab({ chat, live }: Readonly<{ chat: ArchivedChat; live?: boolean }>) {
   const { customer, chatInfo, technology, preChatForm } = chat;
   return (
     <>
@@ -40,7 +40,9 @@ function InfoTab({ chat }: Readonly<{ chat: ArchivedChat }>) {
         <DetailsList>
           <DetailsRow label="Local time" value={customer.localTime} />
           <DetailsRow label="Location" value={customer.location} valueTitle={customer.location} />
-          <DetailsRow label="All chats" value={customer.allChatsCount} badge="Customer" badgeTone="info" />
+          {live ? null : (
+            <DetailsRow label="All chats" value={customer.allChatsCount} badge="Customer" badgeTone="info" />
+          )}
         </DetailsList>
       </DetailsSection>
       <DetailsSection title="Chat info">
@@ -52,22 +54,36 @@ function InfoTab({ chat }: Readonly<{ chat: ArchivedChat }>) {
           <DetailsRow label="Group" value={chatInfo.group} />
         </DetailsList>
       </DetailsSection>
-      <DetailsSection title="Pre-chat form">
-        <DetailsList>
-          {Object.entries(preChatForm).map(([key, value]) => (
-            <DetailsRow key={key} label={key.charAt(0).toUpperCase() + key.slice(1)} value={value ?? '—'} />
-          ))}
-        </DetailsList>
-      </DetailsSection>
-      <DetailsSection title="Technology">
-        <DetailsList>
-          <DetailsRow label="IP address" value={technology.ipAddress} />
-          <DetailsRow label="OS" value={technology.os} />
-          <DetailsRow label="Browser" value={technology.browser} />
-          <DetailsRow label="Device" value={technology.device} />
-        </DetailsList>
-      </DetailsSection>
+      {live ? null : (
+        <DetailsSection title="Pre-chat form">
+          <DetailsList>
+            {Object.entries(preChatForm).map(([key, value]) => (
+              <DetailsRow key={key} label={key.charAt(0).toUpperCase() + key.slice(1)} value={value ?? '—'} />
+            ))}
+          </DetailsList>
+        </DetailsSection>
+      )}
+      {live ? null : (
+        <DetailsSection title="Technology">
+          <DetailsList>
+            <DetailsRow label="IP address" value={technology.ipAddress} />
+            <DetailsRow label="OS" value={technology.os} />
+            <DetailsRow label="Browser" value={technology.browser} />
+            <DetailsRow label="Device" value={technology.device} />
+          </DetailsList>
+        </DetailsSection>
+      )}
     </>
+  );
+}
+
+function NotStored({ what }: Readonly<{ what: string }>) {
+  return (
+    <DetailsSection title={what}>
+      <p className="m-0 text-foreground-3">
+        platform-core does not store this yet, so there is nothing to show.
+      </p>
+    </DetailsSection>
   );
 }
 
@@ -205,13 +221,15 @@ interface Props {
   readonly tab: DetailsTab;
   readonly onTabChange: (tab: DetailsTab) => void;
   readonly onHide: () => void;
+  /** Live (platform-core) mode: only what core stores is shown; notes, canned responses and apps are mock. */
+  readonly live?: boolean;
 }
 
-export function ArchivesDetails({ chat, tab, onTabChange, onHide }: Props) {
+export function ArchivesDetails({ chat, tab, onTabChange, onHide, live }: Props) {
   const tabs: DetailsPanelTab[] = [
-    { ...detailsTabs[0], content: <InfoTab chat={chat} /> },
-    { ...detailsTabs[1], content: <NotesTab chat={chat} /> },
-    { ...detailsTabs[2], content: <AppsTab chat={chat} /> },
+    { ...detailsTabs[0], content: <InfoTab chat={chat} live={live} /> },
+    { ...detailsTabs[1], content: live ? <NotStored what="Notes" /> : <NotesTab chat={chat} /> },
+    { ...detailsTabs[2], content: live ? <NotStored what="Apps" /> : <AppsTab chat={chat} /> },
   ];
   return (
     <DetailsPanel

@@ -22,7 +22,14 @@ export function filterChats(
         chat.tags.some((t) => t.toLowerCase().includes(q));
       return matches && (!tag || chat.tags.includes(tag));
     })
-    .toSorted((a, b) => (order === 'oldest' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id)));
+    .toSorted((a, b) => {
+      // Live chats carry their closing time; the mock ones are ordered by id, as the source does
+      const cmp =
+        a.closedAtMs !== undefined && b.closedAtMs !== undefined
+          ? a.closedAtMs - b.closedAtMs
+          : a.id.localeCompare(b.id);
+      return order === 'oldest' ? cmp : -cmp;
+    });
 }
 
 export const closedText = (text: string | undefined, time: string): string =>

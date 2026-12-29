@@ -67,4 +67,30 @@ describe('ConnectPanel', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(onConnect).not.toHaveBeenCalled();
   });
+
+  it('asks for a supervisor token, and says what it is for', async () => {
+    render(<ConnectPanel who="supervisor" onConnect={vi.fn()} />);
+    await open();
+    expect(screen.getByLabelText(/Supervisor access token/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Agent access token/)).not.toBeInTheDocument();
+    expect(screen.getByText(/lists the closed chats/)).toBeInTheDocument();
+  });
+
+  it('connects with a supervisor token', async () => {
+    const onConnect = vi.fn();
+    render(<ConnectPanel who="supervisor" onConnect={onConnect} />);
+    await open();
+    await userEvent.type(screen.getByLabelText(/Supervisor access token/), 'sup');
+    await userEvent.type(screen.getByLabelText(/Tenant id/), 't-1');
+    await userEvent.type(screen.getByLabelText(/Workspace id/), 'w-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(onConnect).toHaveBeenCalledWith({ token: 'sup', tenantId: 't-1', workspaceId: 'w-1' });
+  });
+
+  it('asks for an agent token by default', async () => {
+    render(<ConnectPanel onConnect={vi.fn()} />);
+    await open();
+    expect(screen.getByLabelText(/Agent access token/)).toBeInTheDocument();
+    expect(screen.getByText(/signs in as an agent/)).toBeInTheDocument();
+  });
 });

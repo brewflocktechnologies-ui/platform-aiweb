@@ -50,4 +50,13 @@ describe('SessionExpired', () => {
     expect(screen.queryByText('Paste a token.')).not.toBeInTheDocument();
     expect(onReconnect).toHaveBeenCalledWith('abc');
   });
+
+  it('says what stays, as given, instead of the chat default', () => {
+    render(
+      <SessionExpired onReconnect={vi.fn()} keeps="The closed chats already loaded stay as they are." />,
+    );
+    const alert = screen.getByRole('alert', { name: 'Session expired' });
+    expect(alert).toHaveTextContent('The closed chats already loaded stay as they are.');
+    expect(alert).not.toHaveTextContent('unsent messages');
+  });
 });

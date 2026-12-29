@@ -7,9 +7,11 @@ import type { ArchivedChat } from './types.ts';
 
 const chatById = (id: string) => MOCK_ARCHIVED_CHATS.find((c) => c.id === id)!;
 
-function setup(chat: ArchivedChat) {
-  const handlers = { onNavigate: vi.fn(), onAddTag: vi.fn(), onRemoveTag: vi.fn() };
-  render(<ArchivesTranscript chat={chat} {...handlers} />);
+function setup(chat: ArchivedChat, live = false) {
+  const handlers = { onNavigate: vi.fn(), onAddTag: vi.fn(), onRemoveTag: vi.fn(), onRetry: vi.fn() };
+  const onRetry = vi.fn();
+  render(<ArchivesTranscript chat={chat} {...handlers} live={live} onRetry={onRetry} />);
+  Object.assign(handlers, { onRetry });
   return handlers;
 }
 
@@ -117,5 +119,44 @@ describe('ArchivesTranscript', () => {
     expect(a.onAddTag).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('textbox', { name: 'New tag' })).not.toBeInTheDocument();
+  });
+
+  describe('live (platform-core) mode', () => {
+    const withTranscript = (transcript: ArchivedChat['transcript']): ArchivedChat => ({
+      ...chatById('chat-5'),
+      transcript,
+    });
+
+    it('offers no tag footer, and the mock one does', () => {
+      setup(chatById('chat-5'), true);
+      expect(screen.queryByRole('button', { name: 'Add tag' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove tag lead' })).not.toBeInTheDocument();
+    });
+
+    it.each(['loading', 'idle'] as const)('says the transcript is loading when it is %s', (state) => {
+      setup(withTranscript({ state }), true);
+      expect(screen.getByText('Loading the transcript…')).toBeInTheDocument();
+      expect(
+        screen.queryByText('Welcome back, let us know if you have any questions.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows the messages once the transcript is ready', () => {
+      setup(withTranscript({ state: 'ready' }), true);
+      expect(screen.getByText('Welcome back, let us know if you have any questions.')).toBeInTheDocument();
+      expect(screen.queryByText('Loading the transcript…')).not.toBeInTheDocument();
+    });
+
+    it('shows why the transcript failed, with a Retry for that chat', async () => {
+      const a = setup(withTranscript({ state: 'error', error: 'It no longer exists.' }), true);
+      expect(screen.getByRole('alert')).toHaveTextContent('It no longer exists.');
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(a.onRetry).toHaveBeenCalledWith('chat-5');
+    });
+
+    it('shows the messages for a chat without a transcript state (mock)', () => {
+      setup(chatById('chat-5'));
+      expect(screen.getByText('Welcome back, let us know if you have any questions.')).toBeInTheDocument();
+    });
   });
 });

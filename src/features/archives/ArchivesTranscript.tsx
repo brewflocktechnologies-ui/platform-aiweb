@@ -21,6 +21,9 @@ interface Props {
   readonly onNavigate: (id: string) => void;
   readonly onAddTag: (chatId: string, tag: string) => void;
   readonly onRemoveTag: (chatId: string, tag: string) => void;
+  /** Live (platform-core) mode: tags are not stored by core, so they are not offered. */
+  readonly live?: boolean;
+  readonly onRetry?: (chatId: string) => void;
 }
 
 function Message({ message }: Readonly<{ message: ChatMessage }>) {
@@ -68,7 +71,7 @@ function Message({ message }: Readonly<{ message: ChatMessage }>) {
   );
 }
 
-export function ArchivesTranscript({ chat, onNavigate, onAddTag, onRemoveTag }: Props) {
+export function ArchivesTranscript({ chat, onNavigate, onAddTag, onRemoveTag, live, onRetry }: Props) {
   const [newTag, setNewTag] = useState('');
   const [tagOpen, setTagOpen] = useState(false);
 
@@ -113,9 +116,18 @@ export function ArchivesTranscript({ chat, onNavigate, onAddTag, onRemoveTag }: 
           <p className="m-0 self-center rounded-circular border border-stroke-2 bg-background-2 px-m py-xxs text-foreground-3">
             {chat.timestamp}
           </p>
-          {chat.messages.map((message) => (
-            <Message key={message.id} message={message} />
-          ))}
+          {chat.transcript?.state === 'loading' || chat.transcript?.state === 'idle' ? (
+            <p className="m-0 self-center text-foreground-3">Loading the transcript…</p>
+          ) : chat.transcript?.state === 'error' ? (
+            <div role="alert" className="flex flex-col items-center gap-s text-danger-foreground">
+              <p className="m-0">{chat.transcript.error}</p>
+              <Button size="small" onClick={() => onRetry?.(chat.id)}>
+                Retry
+              </Button>
+            </div>
+          ) : (
+            chat.messages.map((message) => <Message key={message.id} message={message} />)
+          )}
           {chat.nextChatId ? (
             <div className="flex justify-center">
               <Button
@@ -130,47 +142,49 @@ export function ArchivesTranscript({ chat, onNavigate, onAddTag, onRemoveTag }: 
         </>
       </MessageThread>
 
-      <footer className="flex shrink-0 flex-wrap items-center gap-xs border-t border-stroke-1 bg-background-2 px-m py-s">
-        <Popover
-          open={tagOpen}
-          onOpenChange={setTagOpen}
-          aria-label="Add tag"
-          side="top"
-          trigger={
-            <Button size="small" variant="ghost" icon={<Plus size={14} aria-hidden />}>
-              Add tag
-            </Button>
-          }
-        >
-          <form onSubmit={addTag} className="flex flex-col gap-s p-s">
-            <Input
-              label="New tag"
-              placeholder="e.g. priority, complaint"
-              value={newTag}
-              onChange={(event) => setNewTag(event.target.value)}
-            />
-            <div className="flex justify-end gap-xs">
-              <Button size="small" variant="ghost" type="button" onClick={() => setTagOpen(false)}>
-                Cancel
+      {live ? null : (
+        <footer className="flex shrink-0 flex-wrap items-center gap-xs border-t border-stroke-1 bg-background-2 px-m py-s">
+          <Popover
+            open={tagOpen}
+            onOpenChange={setTagOpen}
+            aria-label="Add tag"
+            side="top"
+            trigger={
+              <Button size="small" variant="ghost" icon={<Plus size={14} aria-hidden />}>
+                Add tag
               </Button>
-              <Button size="small" variant="primary" type="submit" disabled={!newTag.trim()}>
-                Add
-              </Button>
-            </div>
-          </form>
-        </Popover>
-        {chat.tags.map((tag) => (
-          <Tag
-            key={tag}
-            tone={tagTone(tag)}
-            onRemove={() => onRemoveTag(chat.id, tag)}
-            removeLabel={`Remove tag ${tag}`}
-            removeIcon={<X size={12} aria-hidden />}
+            }
           >
-            {tag}
-          </Tag>
-        ))}
-      </footer>
+            <form onSubmit={addTag} className="flex flex-col gap-s p-s">
+              <Input
+                label="New tag"
+                placeholder="e.g. priority, complaint"
+                value={newTag}
+                onChange={(event) => setNewTag(event.target.value)}
+              />
+              <div className="flex justify-end gap-xs">
+                <Button size="small" variant="ghost" type="button" onClick={() => setTagOpen(false)}>
+                  Cancel
+                </Button>
+                <Button size="small" variant="primary" type="submit" disabled={!newTag.trim()}>
+                  Add
+                </Button>
+              </div>
+            </form>
+          </Popover>
+          {chat.tags.map((tag) => (
+            <Tag
+              key={tag}
+              tone={tagTone(tag)}
+              onRemove={() => onRemoveTag(chat.id, tag)}
+              removeLabel={`Remove tag ${tag}`}
+              removeIcon={<X size={12} aria-hidden />}
+            >
+              {tag}
+            </Tag>
+          ))}
+        </footer>
+      )}
     </section>
   );
 }

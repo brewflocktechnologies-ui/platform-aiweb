@@ -5,13 +5,16 @@ import type { CoreSession } from './api.ts';
 
 interface Props {
   readonly onConnect: (session: CoreSession) => void;
+  /** Whose token it is: an agent for the live chat (the default), a supervisor for the archive. */
+  readonly who?: 'agent' | 'supervisor';
 }
 
 /**
  * Dev only: connect the chat to a local platform-core. The token is an agent's access token (from
  * `node tests/chat-setup.mjs token agent01` in platform-infra); it stays in memory and is gone on reload.
  */
-export function ConnectPanel({ onConnect }: Props) {
+export function ConnectPanel({ onConnect, who = 'agent' }: Props) {
+  const supervisor = who === 'supervisor';
   const [open, setOpen] = useState(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -31,10 +34,12 @@ export function ConnectPanel({ onConnect }: Props) {
           className="flex w-80 flex-col gap-s rounded-medium border border-stroke-1 bg-surface-card p-m shadow-8"
         >
           <p className="m-0 text-foreground-3">
-            Dev only: signs in as an agent on a local platform-core and listens on Centrifugo.
+            {supervisor
+              ? 'Dev only: lists the closed chats of a local platform-core. Needs a workspace-admin token (an agent token is refused).'
+              : 'Dev only: signs in as an agent on a local platform-core and listens on Centrifugo.'}
           </p>
           <PasswordField
-            label="Agent access token"
+            label={supervisor ? 'Supervisor access token' : 'Agent access token'}
             name="token"
             autoComplete="off"
             required

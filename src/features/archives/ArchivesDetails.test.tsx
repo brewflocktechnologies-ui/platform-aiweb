@@ -9,10 +9,11 @@ import { MOCK_ARCHIVED_CHATS } from './mock.ts';
 function Harness({
   chatId = 'chat-5',
   onHide = vi.fn(),
-}: Readonly<{ chatId?: string; onHide?: () => void }>) {
+  live = false,
+}: Readonly<{ chatId?: string; onHide?: () => void; live?: boolean }>) {
   const [tab, setTab] = useState<DetailsTab>('info');
   const chat = MOCK_ARCHIVED_CHATS.find((c) => c.id === chatId)!;
-  return <ArchivesDetails chat={chat} tab={tab} onTabChange={setTab} onHide={onHide} />;
+  return <ArchivesDetails chat={chat} tab={tab} onTabChange={setTab} onHide={onHide} live={live} />;
 }
 
 describe('ArchivesDetails', () => {
@@ -88,5 +89,33 @@ describe('ArchivesDetails', () => {
     renderScreen('/', <Harness onHide={onHide} />);
     await userEvent.click(screen.getByRole('button', { name: 'Hide Details Panel' }));
     expect(onHide).toHaveBeenCalled();
+  });
+
+  describe('live (platform-core) mode', () => {
+    it('shows what core stores, and leaves out the pre-chat form, technology and all-chats count', () => {
+      renderScreen('/', <Harness live />);
+      expect(screen.getByText('General info')).toBeInTheDocument();
+      expect(screen.getByText('R99GL02NU0')).toBeInTheDocument();
+      expect(screen.queryByText('Pre-chat form')).not.toBeInTheDocument();
+      expect(screen.queryByText('Technology')).not.toBeInTheDocument();
+      expect(screen.queryByText('All chats')).not.toBeInTheDocument();
+    });
+
+    it('says notes and apps are not stored by core yet', async () => {
+      renderScreen('/', <Harness live />);
+      await userEvent.click(screen.getByRole('tab', { name: 'Notes & Canned Responses' }));
+      expect(screen.getByText('Notes')).toBeInTheDocument();
+      expect(screen.getByText(/platform-core does not store this yet/)).toBeInTheDocument();
+      expect(screen.queryByText(/Follow-up email sent with docs/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('tab', { name: 'Apps & Integrations' }));
+      expect(screen.getByText('Apps')).toBeInTheDocument();
+      expect(screen.getByText(/platform-core does not store this yet/)).toBeInTheDocument();
+      expect(screen.queryByText('HubSpot CRM')).not.toBeInTheDocument();
+    });
+
+    it('still shows all of it in mock mode', () => {
+      renderScreen('/', <Harness />);
+      expect(screen.getByText('All chats')).toBeInTheDocument();
+    });
   });
 });

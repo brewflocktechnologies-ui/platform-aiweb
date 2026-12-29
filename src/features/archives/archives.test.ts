@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { closedText, filterChats, tagTone } from './archives.ts';
 import { MOCK_ARCHIVED_CHATS } from './mock.ts';
+import type { ArchivedChat } from './types.ts';
 
 const ids = (list: readonly { id: string }[]) => list.map((c) => c.id);
 
@@ -43,5 +44,25 @@ describe('archives', () => {
     expect(ids(filterChats(MOCK_ARCHIVED_CHATS, '', 'lead', 'newest'))).toEqual(['chat-6', 'chat-5']);
     expect(ids(filterChats(MOCK_ARCHIVED_CHATS, 'botengine', 'lead', 'oldest'))).toEqual(['chat-5']);
     expect(filterChats(MOCK_ARCHIVED_CHATS, 'unnamed', 'lead', 'newest')).toEqual([]);
+  });
+
+  describe('sorting live chats by their closing time', () => {
+    const live = (id: string, closedAtMs?: number): ArchivedChat => ({
+      ...MOCK_ARCHIVED_CHATS[0]!,
+      id,
+      closedAtMs,
+    });
+    // the ids are in the opposite order of the times, so only the time can give this order
+    const chats = [live('a', 300), live('b', 100), live('c', 200)];
+
+    it('puts the latest closed first, or last for oldest', () => {
+      expect(ids(filterChats(chats, '', null, 'newest'))).toEqual(['a', 'c', 'b']);
+      expect(ids(filterChats(chats, '', null, 'oldest'))).toEqual(['b', 'c', 'a']);
+    });
+
+    it('falls back to the id when a chat has no closing time', () => {
+      const mixed = [live('a', 300), live('b'), live('c', 200)];
+      expect(ids(filterChats(mixed, '', null, 'newest'))).toEqual(['c', 'b', 'a']);
+    });
   });
 });

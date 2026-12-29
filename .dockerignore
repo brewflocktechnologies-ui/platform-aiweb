@@ -1,0 +1,16 @@
+.git
+.github
+.claude
+.scannerwork
+node_modules
+dist
+coverage
+docs
+.env
+.env.*
+*.local
+*.local.*
+*.log
+.vite
+Dockerfile
+docker-compose*.yml

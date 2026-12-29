@@ -16,6 +16,8 @@ import { realtime, type RealtimeState } from './realtime.ts';
 
 export const HEARTBEAT_MS = 15_000;
 export const POLL_MS = 5_000;
+/** A drop of the live connection is shown only if it lasts this long; a blip that heals by itself is not news. */
+export const DROP_SHOWN_AFTER_MS = 3_000;
 /** Core sends no typing events. */
 const NOT_TYPING: Readonly<Record<string, boolean>> = {};
 
@@ -248,6 +250,8 @@ export function useCoreChat(session: CoreSession) {
     const tab = crypto.randomUUID();
     const heartbeat = () => call('PUT', `/agents/me/sessions/${tab}`).catch(() => undefined);
     let current: RealtimeState = 'connecting';
+    let shown: RealtimeState = 'connecting';
+    let drop: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       try {
         await call<CoreAgent>('PUT', '/agents/me/status', { status: 'AVAILABLE' });
@@ -267,11 +271,22 @@ export function useCoreChat(session: CoreSession) {
       onPing: () => void heartbeat(),
       onState: (value, why) => {
         current = value;
+        clearTimeout(drop);
+        const blip = shown === 'live' && (value === 'connecting' || value === 'disconnected');
+        if (blip) {
+          drop = setTimeout(() => {
+            shown = value;
+            setState({ value, why });
+          }, DROP_SHOWN_AFTER_MS);
+          return;
+        }
+        shown = value;
         setState({ value, why });
       },
     });
     void refresh();
     return () => {
+      clearTimeout(drop);
       clearInterval(beat);
       clearInterval(poll);
       live.stop();

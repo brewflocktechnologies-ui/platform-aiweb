@@ -23,7 +23,7 @@ export function ConnectPanel({ onConnect }: Props) {
   }
 
   return (
-    <div className="absolute bottom-m start-m z-20 flex flex-col items-start gap-s">
+    <div className="absolute bottom-m start-m z-20 flex flex-col items-start gap-s group-data-[pane=thread]/chat:max-lg:hidden">
       {open ? (
         <form
           aria-label="Connect to platform-core"

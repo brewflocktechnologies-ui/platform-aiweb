@@ -10,6 +10,7 @@ import {
   type SidebarSection,
 } from '@brewflocktechnologies-ui/react-components';
 import logo from '../assets/images/brewflock-logo.png';
+import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { useAuth } from '../auth.tsx';
 import { IconLogout, IconNavChannels, IconNavTenants, IconThemeMoon, IconThemeSun } from '../icons.tsx';
 import { setMode, useMode } from '../theme.ts';
@@ -110,7 +111,10 @@ export function AppShell() {
           />
         }
       >
-        <Outlet />
+        {/* Keyed by page: leaving a failed page by the menu clears the error */}
+        <ErrorBoundary key={pathname} what="this page">
+          <Outlet />
+        </ErrorBoundary>
       </DashboardLayout>
       <Toaster label="Notifications" closeLabel="Dismiss" />
     </ToastProvider>

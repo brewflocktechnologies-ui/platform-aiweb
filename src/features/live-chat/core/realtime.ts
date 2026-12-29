@@ -28,10 +28,11 @@ export function realtime({ getToken, onConnected, onEvent, onState, onPing }: Re
     next = setTimeout(() => void open(), Math.min(1000 * 2 ** failures++, 15000));
   }
 
-  async function open() {
+  /** `silent`: a planned renewal, which is not news: the state stays as it was unless the new connection cannot be made. */
+  async function open(silent = false) {
     clearTimeout(next);
     if (stopped) return;
-    onState('connecting');
+    if (!silent) onState('connecting');
     let auth: CoreRealtimeToken;
     try {
       auth = await getToken();
@@ -46,6 +47,7 @@ export function realtime({ getToken, onConnected, onEvent, onState, onPing }: Re
     if (stopped) return;
     const ws = (socket = new WebSocket(auth.endpoint));
     let ping = 25;
+    let renewing = false;
     let silence: ReturnType<typeof setTimeout> | undefined;
     let renew: ReturnType<typeof setTimeout> | undefined;
     const alive = (seconds: number) => {
@@ -69,7 +71,10 @@ export function realtime({ getToken, onConnected, onEvent, onState, onPing }: Re
           failures = 0;
           // Start again with a new token before this one runs out
           renew = setTimeout(
-            () => ws.close(),
+            () => {
+              renewing = true;
+              ws.close();
+            },
             Math.max(Date.parse(auth.expiresAt) - Date.now() - 30000, 10000),
           );
           onState('live');
@@ -86,6 +91,8 @@ export function realtime({ getToken, onConnected, onEvent, onState, onPing }: Re
       clearTimeout(silence);
       clearTimeout(renew);
       if (ws !== socket) return;
+      // We closed it to renew the token: connect again at once, without showing a drop
+      if (renewing && !stopped) return void open(true);
       // Centrifugo's "do not come back": the session or the access was revoked
       if ((code >= 3500 && code < 4000) || (code >= 4500 && code < 5000)) {
         stopped = true;

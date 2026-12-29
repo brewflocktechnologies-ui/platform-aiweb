@@ -153,4 +153,102 @@ describe('LiveChatArea', () => {
     );
     expect(screen.getByText(label)).toBeInTheDocument();
   });
+
+  describe('messages that are sending or not sent', () => {
+    const own = (id: string, delivery?: 'sending' | 'failed', error?: string) => ({
+      id,
+      sender: 'agent' as const,
+      author: 'You',
+      text: `text ${id}`,
+      timestamp: '10:00 am',
+      delivery,
+      error,
+    });
+    function area(
+      messages: ReturnType<typeof own>[],
+      props: { onRetry?: (id: string) => void; onDiscard?: (id: string) => void } = {},
+    ) {
+      return renderScreen(
+        '/',
+        <LiveChatArea
+          conversation={{ ...byId('live-1'), messages }}
+          typing={false}
+          draft=""
+          onDraftChange={vi.fn()}
+          onSend={vi.fn()}
+          onResolve={vi.fn()}
+          {...props}
+        />,
+      );
+    }
+
+    it('shows Sending for a message on its way, without ticks or an alert', () => {
+      area([own('out-1', 'sending')]);
+      expect(screen.getByText('Sending')).toBeInTheDocument();
+      expect(screen.queryByText('Delivered')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows Not sent with the reason, Retry and Discard for a failed message', async () => {
+      const onRetry = vi.fn();
+      const onDiscard = vi.fn();
+      area([own('out-2', 'failed', 'The conversation is closed.')], { onRetry, onDiscard });
+      expect(screen.getByText('Not sent')).toBeInTheDocument();
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('The conversation is closed.');
+      await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      expect(onRetry).toHaveBeenCalledWith('out-2');
+      await userEvent.click(within(alert).getByRole('button', { name: 'Discard' }));
+      expect(onDiscard).toHaveBeenCalledWith('out-2');
+    });
+
+    it('says Not sent when a failed message has no reason, and copes without handlers', async () => {
+      area([own('out-3', 'failed')]);
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Not sent.');
+      await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      await userEvent.click(within(alert).getByRole('button', { name: 'Discard' }));
+    });
+
+    it('shows no alert for ordinary messages', () => {
+      area([own('m-1')]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('Delivered')).toBeInTheDocument();
+    });
+  });
+
+  describe('attaching files', () => {
+    const pick = async (container: HTMLElement) =>
+      userEvent.upload(
+        container.querySelector('input[type="file"]') as HTMLInputElement,
+        new File(['aaa'], 'a.txt', { type: 'text/plain' }),
+      );
+    const show = (canAttach?: boolean) =>
+      renderScreen(
+        '/',
+        <LiveChatArea
+          conversation={byId('live-1')}
+          typing={false}
+          draft=""
+          onDraftChange={vi.fn()}
+          onSend={vi.fn()}
+          onResolve={vi.fn()}
+          canAttach={canAttach}
+        />,
+      );
+
+    it('says files cannot be sent, and adds no chip, when attaching is off', async () => {
+      const { container } = show(false);
+      await pick(container);
+      expect(await screen.findByText('Files cannot be sent in the live chat yet')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove a.txt' })).not.toBeInTheDocument();
+    });
+
+    it('adds the chip by default', async () => {
+      const { container } = show();
+      await pick(container);
+      expect(screen.getByRole('button', { name: 'Remove a.txt' })).toBeInTheDocument();
+      expect(screen.queryByText('Files cannot be sent in the live chat yet')).not.toBeInTheDocument();
+    });
+  });
 });

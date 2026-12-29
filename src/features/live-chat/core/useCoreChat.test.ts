@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreConversation, CoreMessage, CoreOffer, CoreSession } from './api.ts';
 import { CoreError, coreErrorText } from './api.ts';
 import { realtime, type RealtimeOptions } from './realtime.ts';
-import { HEARTBEAT_MS, POLL_MS, receiptOf, toConversation, useCoreChat } from './useCoreChat.ts';
+import {
+  DROP_SHOWN_AFTER_MS,
+  HEARTBEAT_MS,
+  POLL_MS,
+  receiptOf,
+  toConversation,
+  useCoreChat,
+} from './useCoreChat.ts';
 
 vi.mock('./realtime.ts', () => ({ realtime: vi.fn() }));
 
@@ -19,6 +26,7 @@ interface Backend {
   fail: Record<string, number>;
   reply: Record<string, [number, unknown]>;
   status: string;
+  clientIds: Record<string, number>;
 }
 let backend: Backend;
 let requests: { method: string; path: string; body?: unknown }[];
@@ -74,6 +82,17 @@ function handle(url: string, init: RequestInit) {
   }
   if (key === 'GET /agents/me/offers') return respond(200, { items: backend.offers });
   if (key === 'GET /agents/me/conversations') return respond(200, { items: backend.conversations });
+  const post = /^POST \/workspaces\/w-1\/conversations\/([^/]+)\/messages$/.exec(key);
+  if (post) {
+    const { clientMessageId, body: text } = body as { clientMessageId: string; body: string };
+    const all = (backend.messages[post[1]!] ??= []);
+    const seq = backend.clientIds[clientMessageId] ?? Math.max(0, ...all.map((m) => m.seq)) + 1;
+    if (backend.clientIds[clientMessageId] === undefined) {
+      backend.clientIds[clientMessageId] = seq;
+      all.push(msg(seq, 'AGENT', text));
+    }
+    return respond(200, { seq });
+  }
   const list = /^GET \/workspaces\/w-1\/conversations\/([^/]+)\/messages$/.exec(key);
   if (list) {
     const after = Number(new URLSearchParams(path.split('?')[1]).get('afterSeq'));
@@ -106,6 +125,7 @@ describe('useCoreChat', () => {
       fail: {},
       reply: {},
       status: 'AVAILABLE',
+      clientIds: {},
     };
     requests = [];
     stop.mockClear();
@@ -688,13 +708,161 @@ describe('useCoreChat', () => {
     expect(calls('POST', /messages$/)).toHaveLength(0);
   });
 
-  it('shows the error when sending fails', async () => {
+  it('keeps a message that could not be sent in the thread, with the reason', async () => {
     backend.conversations = [conv('c-1')];
     const { result } = await mount();
     backend.fail['POST /workspaces/w-1/conversations/c-1/messages'] = 1;
     act(() => result.current.send('x'));
     await settle();
-    expect(result.current.error).toBe('500 boom');
+    const failed = result.current.conversations[0]!.messages.at(-1)!;
+    expect(failed).toMatchObject({
+      text: 'x',
+      delivery: 'failed',
+      error: 'Could not send. Check the connection and try again.',
+    });
+    expect(result.current.error).toBe('');
+  });
+
+  describe('sending a message', () => {
+    const POST = '/workspaces/w-1/conversations/c-1/messages';
+    const posts = () => calls('POST', POST).map((r) => r.body as { clientMessageId: string; body: string });
+    const thread = (hook: { current: ReturnType<typeof useCoreChat> }, index = 0) =>
+      hook.current.conversations[index]!.messages;
+
+    async function ready() {
+      backend.conversations = [conv('c-1'), conv('c-2')];
+      return mount();
+    }
+    async function fail(hook: Awaited<ReturnType<typeof ready>>, text = 'x') {
+      act(() => hook.result.current.send(text));
+      await settle();
+      return thread(hook.result).at(-1)!;
+    }
+
+    it("shows the message as sending at once, then core's message replaces it without a duplicate", async () => {
+      const { result } = await ready();
+      act(() => result.current.send('  hello  '));
+      const pending = thread(result).at(-1)!;
+      expect(pending).toMatchObject({ sender: 'agent', author: 'You', text: 'hello', delivery: 'sending' });
+      expect(pending.id).toMatch(/^out-/);
+      await settle();
+      expect(thread(result)).toHaveLength(1);
+      expect(thread(result)[0]).toMatchObject({ text: 'hello', id: 'm-1' });
+      expect(thread(result)[0]!.delivery).toBeUndefined();
+      expect(posts()[0]!.body).toBe('hello');
+    });
+
+    it.each([
+      ['a network failure', undefined, 'Could not send. Check the connection and try again.'],
+      ['a closed conversation', [409, { code: 'CHAT_CONVERSATION_CLOSED' }], 'The conversation is closed.'],
+      ['an expired token', [401, {}], 'Your access token expired. Connect again with a new one.'],
+    ] as const)('leaves the message as not sent after %s', async (_name, reply, text) => {
+      const hook = await ready();
+      if (reply) backend.reply[`POST ${POST}`] = [reply[0], reply[1]];
+      else {
+        const real = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(((url: string, init: RequestInit) =>
+          init.method === 'POST' ? Promise.reject(new TypeError('down')) : real(url, init)) as typeof fetch);
+      }
+      const failed = await fail(hook);
+      expect(failed).toMatchObject({ text: 'x', delivery: 'failed', error: text });
+      expect(hook.result.current.error).toBe('');
+    });
+
+    it("retries with the same clientMessageId and shows core's message once", async () => {
+      const hook = await ready();
+      const { result } = hook;
+      backend.fail[`POST ${POST}`] = 1;
+      const failed = await fail(hook, 'again');
+      act(() => result.current.retry(failed.id));
+      expect(thread(result).at(-1)).toMatchObject({ delivery: 'sending', error: undefined });
+      await settle();
+      const sent = posts();
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.clientMessageId).toBe(sent[0]!.clientMessageId);
+      expect(backend.messages['c-1']).toHaveLength(1);
+      expect(thread(result)).toHaveLength(1);
+      expect(thread(result)[0]!.delivery).toBeUndefined();
+    });
+
+    it('stays failed when the retry fails again', async () => {
+      const hook = await ready();
+      backend.fail[`POST ${POST}`] = 2;
+      const failed = await fail(hook);
+      act(() => hook.result.current.retry(failed.id));
+      await settle();
+      expect(thread(hook.result).at(-1)).toMatchObject({ delivery: 'failed', id: failed.id });
+      expect(posts()).toHaveLength(2);
+    });
+
+    it('ignores retry and discard for unknown ids and for messages not failed', async () => {
+      const { result } = await ready();
+      act(() => result.current.send('x'));
+      const sending = thread(result).at(-1)!;
+      act(() => {
+        result.current.retry('out-nope');
+        result.current.discard('out-nope');
+        result.current.retry(sending.id);
+        result.current.discard(sending.id);
+      });
+      await settle();
+      expect(posts()).toHaveLength(1);
+      expect(thread(result)).toHaveLength(1);
+      act(() => {
+        result.current.retry('m-1');
+        result.current.discard('m-1');
+      });
+      await settle();
+      expect(posts()).toHaveLength(1);
+      expect(thread(result)).toHaveLength(1);
+    });
+
+    it('discards a failed message and sends nothing', async () => {
+      const hook = await ready();
+      backend.fail[`POST ${POST}`] = 1;
+      const failed = await fail(hook);
+      act(() => hook.result.current.discard(failed.id));
+      await settle();
+      expect(thread(hook.result)).toEqual([]);
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('shows a failed message only in its own conversation', async () => {
+      const hook = await ready();
+      backend.fail[`POST ${POST}`] = 1;
+      await fail(hook);
+      expect(thread(hook.result, 0)).toHaveLength(1);
+      expect(thread(hook.result, 1)).toEqual([]);
+    });
+
+    it('sends nothing for whitespace', async () => {
+      const { result } = await ready();
+      act(() => result.current.send('  \n '));
+      await settle();
+      expect(posts()).toHaveLength(0);
+      expect(thread(result)).toEqual([]);
+    });
+
+    it('drops the entry after a success that gives no seq', async () => {
+      const { result } = await ready();
+      backend.reply[`POST ${POST}`] = [200, {}];
+      act(() => result.current.send('x'));
+      await settle();
+      expect(thread(result)).toEqual([]);
+    });
+
+    it('drops the entry after a success with an empty answer', async () => {
+      const { result } = await ready();
+      backend.reply[`POST ${POST}`] = [204, undefined];
+      act(() => result.current.send('x'));
+      await settle();
+      expect(thread(result)).toEqual([]);
+    });
+
+    it('does not offer attachments', async () => {
+      const { result } = await ready();
+      expect(result.current.canAttach).toBe(false);
+    });
   });
 
   it('resolves a conversation by closing it, then refreshing', async () => {
@@ -778,6 +946,67 @@ describe('useCoreChat', () => {
     expect(result.current.state).toEqual({ value: 'disconnected', why: 'closed (1006)' });
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
     expect(result.current.error).toBe('');
+  });
+
+  describe('showing a drop of the live connection', () => {
+    it('never shows a drop that heals within the delay', async () => {
+      const { result } = await mount();
+      act(() => rt.onState('live'));
+      expect(result.current.state).toEqual({ value: 'live' });
+      act(() => rt.onState('disconnected', 'closed (1006)'));
+      await act(() => vi.advanceTimersByTimeAsync(DROP_SHOWN_AFTER_MS - 1));
+      expect(result.current.state).toEqual({ value: 'live' });
+      act(() => rt.onState('connecting'));
+      act(() => rt.onState('live'));
+      await act(() => vi.advanceTimersByTimeAsync(DROP_SHOWN_AFTER_MS * 2));
+      expect(result.current.state).toEqual({ value: 'live' });
+    });
+
+    it('shows a drop that lasts the delay, with its reason', async () => {
+      const { result } = await mount();
+      act(() => rt.onState('live'));
+      act(() => rt.onState('disconnected', 'closed (1006)'));
+      await act(() => vi.advanceTimersByTimeAsync(DROP_SHOWN_AFTER_MS));
+      expect(result.current.state).toEqual({ value: 'disconnected', why: 'closed (1006)' });
+    });
+
+    it('shows revoked at once, and any change when not showing live', async () => {
+      const { result } = await mount();
+      act(() => rt.onState('connecting'));
+      expect(result.current.state).toEqual({ value: 'connecting' });
+      act(() => rt.onState('live'));
+      act(() => rt.onState('revoked', 'closed by the server (4500)'));
+      expect(result.current.state).toEqual({ value: 'revoked', why: 'closed by the server (4500)' });
+      act(() => rt.onState('disconnected', 'x'));
+      expect(result.current.state).toEqual({ value: 'disconnected', why: 'x' });
+    });
+
+    it('shows off at once', async () => {
+      const { result } = await mount();
+      act(() => rt.onState('live'));
+      act(() => rt.onState('off'));
+      expect(result.current.state).toEqual({ value: 'off' });
+    });
+
+    it('polls as soon as the connection drops, before the drop is shown', async () => {
+      await mount();
+      act(() => rt.onState('live'));
+      const count = () => calls('GET', '/agents/me/offers').length;
+      const before = count();
+      act(() => rt.onState('disconnected', 'x'));
+      await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+      expect(count()).toBe(before + 1);
+    });
+
+    it('clears a pending drop on unmount', async () => {
+      const { result, unmount } = await mount();
+      act(() => rt.onState('live'));
+      act(() => rt.onState('disconnected', 'x'));
+      unmount();
+      await act(() => vi.advanceTimersByTimeAsync(DROP_SHOWN_AFTER_MS * 2));
+      expect(result.current.state.value).not.toBe('disconnected');
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it('gets the realtime token from core', async () => {

@@ -134,4 +134,33 @@ describe('LiveChatList', () => {
       expect(toggle).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('puts the info icon inside the badge, with the detail in its tooltip', async () => {
+    render(
+      <LiveChatList
+        conversations={[]}
+        selectedId=""
+        typing={{}}
+        onSelect={vi.fn()}
+        badge="Error"
+        badgeTone="danger"
+        badgeDetail="Connection: disconnected. Reason: closed (1006)"
+      />,
+    );
+    const badge = screen.getByText('Error').closest('[data-slot="badge"]') as HTMLElement;
+    expect(badge).toHaveAttribute('data-tone', 'danger');
+    const info = screen.getByRole('button', { name: 'Connection details' });
+    expect(badge.contains(info)).toBe(true);
+    expect(badge).not.toHaveAttribute('title');
+    await userEvent.hover(info);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Connection: disconnected. Reason: closed (1006)',
+    );
+  });
+
+  it('shows no info icon without a detail', () => {
+    setup();
+    expect(screen.getByText('Mock · not connected')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connection details' })).not.toBeInTheDocument();
+  });
 });

@@ -294,4 +294,80 @@ describe('realtime', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(FakeSocket.all).toHaveLength(2);
   });
+
+  describe('renewing the token before it runs out', () => {
+    const nth = (n: number) => `rt-token-${n}`;
+    function renewing(failSecond?: unknown) {
+      let n = 0;
+      return setup(() => {
+        n += 1;
+        if (n === 2 && failSecond !== undefined) return Promise.reject(failSecond);
+        return Promise.resolve({ ...token(50_000), token: nth(n) });
+      });
+    }
+    async function toRenewal(ctx: ReturnType<typeof renewing>) {
+      await flush();
+      last().onopen?.();
+      last().receive({ id: 1, connect: { ping: 25 } });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(last().closed).toBe(1);
+      return ctx;
+    }
+
+    it('reconnects at once with a new token, without reporting a drop, and reports live again', async () => {
+      const ctx = await toRenewal(renewing());
+      const { options } = ctx;
+      const first = last();
+      const reported = options.onState.mock.calls.length;
+      first.closeWith(1000);
+      await flush();
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(options.getToken).toHaveBeenCalledTimes(2);
+      last().onopen?.();
+      expect(JSON.parse(last().sent[0]!).connect.token).toBe(nth(2));
+      expect(options.onState.mock.calls).toHaveLength(reported);
+      last().receive({ id: 1, connect: { ping: 25 } });
+      expect(options.onState.mock.calls.slice(reported)).toEqual([['live']]);
+      expect(options.onConnected).toHaveBeenCalledTimes(2);
+      const states = options.onState.mock.calls.map(([state]) => state);
+      expect(states).toEqual(['connecting', 'live', 'live']);
+    });
+
+    it('goes through the normal retry when the new token cannot be fetched', async () => {
+      const ctx = await toRenewal(renewing(new CoreError('down', 500)));
+      last().closeWith(1000);
+      await flush();
+      expect(ctx.options.onState).toHaveBeenLastCalledWith('disconnected', 'down');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(ctx.options.getToken).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([401, 403])('is revoked when the new token is refused with %i', async (status) => {
+      const ctx = await toRenewal(renewing(new CoreError('no', status)));
+      last().closeWith(1000);
+      await flush();
+      expect(ctx.options.onState).toHaveBeenLastCalledWith('revoked', 'no');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('does not reopen when stopped after the timer fired but before the close arrives', async () => {
+      const ctx = await toRenewal(renewing());
+      const first = last();
+      ctx.handle.stop();
+      first.closeWith(1000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(ctx.options.getToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open a socket when stopped while the new token is on its way', async () => {
+      const ctx = await toRenewal(renewing());
+      last().closeWith(1000);
+      ctx.handle.stop();
+      await flush();
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(ctx.options.onState).toHaveBeenLastCalledWith('off');
+    });
+  });
 });

@@ -52,13 +52,16 @@ describe('useCoreChat with failures that are not Errors', () => {
     expect(result.current.conversations).toHaveLength(2);
   });
 
-  it('shows a failure to send and to close', async () => {
+  it('shows a failure to send in the thread and a failure to close as the error', async () => {
     backend((method, path) => method === 'POST' && /\/(messages|close)$/.test(path));
     const { result } = renderHook(() => useCoreChat(session));
     await settle();
     act(() => result.current.send('hello'));
     await settle();
-    expect(result.current.error).toBe('plain failure');
+    expect(result.current.conversations[0]!.messages.at(-1)).toMatchObject({
+      text: 'hello',
+      delivery: 'failed',
+    });
     act(() => result.current.resolve('c-1'));
     await settle();
     expect(result.current.error).toBe('plain failure');

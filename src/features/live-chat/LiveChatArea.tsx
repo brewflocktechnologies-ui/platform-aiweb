@@ -9,7 +9,17 @@ import {
   TypingIndicator,
   useToast,
 } from '@brewflocktechnologies-ui/react-components';
-import { AlertCircle, Clock, MoreHorizontal, Paperclip, Phone, Send, Video, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Clock,
+  MoreHorizontal,
+  Paperclip,
+  Phone,
+  Send,
+  Video,
+  X,
+} from 'lucide-react';
 import { RECEIPT_LABEL, ReceiptTick } from './ReceiptTick.tsx';
 import type { Attachment, Conversation } from './types.ts';
 
@@ -20,6 +30,10 @@ interface Props {
   readonly onDraftChange: (value: string) => void;
   readonly onSend: (text: string, attachments?: Attachment[]) => void;
   readonly onResolve: () => void;
+  /** Back to the list on a narrow screen, where the list and the conversation take turns. */
+  readonly onBack?: () => void;
+  /** Below the large breakpoint, hide this pane (the list shows instead). */
+  readonly narrowHidden?: boolean;
   readonly onRetry?: (messageId: string) => void;
   readonly onDiscard?: (messageId: string) => void;
   /** False: files cannot be sent from this chat, so picking one says so instead of queuing it. */
@@ -33,6 +47,8 @@ export function LiveChatArea({
   onDraftChange,
   onSend,
   onResolve,
+  onBack,
+  narrowHidden = false,
   onRetry,
   onDiscard,
   canAttach = true,
@@ -57,10 +73,19 @@ export function LiveChatArea({
   return (
     <section
       aria-label={`Chat with ${conversation.name}`}
-      className="flex min-w-0 flex-1 flex-col overflow-hidden"
+      className={`${narrowHidden ? 'hidden' : 'flex'} min-w-0 flex-1 flex-col overflow-hidden lg:flex`}
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-s border-b border-stroke-1 px-m">
         <div className="flex min-w-0 items-center gap-s">
+          {onBack ? (
+            <Button
+              variant="ghost"
+              className="lg:hidden"
+              aria-label="Back to chats"
+              icon={<ArrowLeft size={16} aria-hidden />}
+              onClick={onBack}
+            />
+          ) : null}
           <Avatar name={conversation.name} presence={conversation.status} />
           <div className="min-w-0">
             <h2 className="m-0 truncate text-300 font-semibold text-foreground-1">{conversation.name}</h2>
@@ -70,12 +95,14 @@ export function LiveChatArea({
         <div className="flex shrink-0 items-center gap-xxs">
           <Button
             variant="ghost"
+            className="max-lg:hidden"
             aria-label="Start audio call"
             icon={<Phone size={16} aria-hidden />}
             onClick={notConnected('Calling')}
           />
           <Button
             variant="ghost"
+            className="max-lg:hidden"
             aria-label="Start video call"
             icon={<Video size={16} aria-hidden />}
             onClick={notConnected('Video calling')}

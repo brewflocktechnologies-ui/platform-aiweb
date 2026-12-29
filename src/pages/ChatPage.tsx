@@ -23,12 +23,21 @@ function CoreChat({
 }) {
   const chat = useCoreChat(session);
   const live = chat.state.value === 'live';
-  const label = live ? 'Live · platform-core' : `Core · ${chat.state.value}`;
+  const failed = Boolean(chat.error) || chat.state.value === 'disconnected' || chat.state.value === 'revoked';
+  // The header says only Live, Connecting or Error; the detail is behind the info icon
+  const detail = [
+    live ? 'Connected to platform-core' : `Connection: ${chat.state.value}`,
+    chat.state.why && `Reason: ${chat.state.why}`,
+    chat.error && `Error: ${chat.error}`,
+  ]
+    .filter(Boolean)
+    .join('. ');
   return (
     <ChatView
       chat={chat}
-      badge={chat.error ? `${label} · ${chat.error}` : label}
-      badgeTone={chat.error ? 'danger' : live ? 'success' : 'warning'}
+      badge={failed ? 'Error' : live ? 'Live' : 'Connecting'}
+      badgeTone={failed ? 'danger' : live ? 'success' : 'warning'}
+      badgeDetail={detail}
       emptyText="Connected as an agent. When a visitor starts a chat you get an offer to accept here."
     >
       <OfferPopup
@@ -40,7 +49,7 @@ function CoreChat({
         status={chat.status}
         onGoAvailable={chat.goAvailable}
       />
-      <div className="absolute bottom-m start-m z-20">
+      <div className="absolute bottom-m start-m z-20 group-data-[pane=thread]/chat:max-lg:hidden">
         <Button type="button" variant="secondary" onClick={onDisconnect}>
           Disconnect
         </Button>

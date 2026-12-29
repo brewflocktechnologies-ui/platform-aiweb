@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Badge, ConversationItem, SearchField, Tabs } from '@brewflocktechnologies-ui/react-components';
-import { Volume2, VolumeX, X } from 'lucide-react';
+import {
+  Badge,
+  ConversationItem,
+  SearchField,
+  Tabs,
+  Tooltip,
+} from '@brewflocktechnologies-ui/react-components';
+import { Info, Volume2, VolumeX, X } from 'lucide-react';
 import { RECEIPT_LABEL, ReceiptTick } from './ReceiptTick.tsx';
 import type { Conversation } from './types.ts';
 
@@ -14,6 +20,10 @@ interface Props {
   /** What the header badge says; the mock chat is the default. */
   readonly badge?: string;
   readonly badgeTone?: 'warning' | 'success' | 'danger';
+  /** The detail behind the badge (connection, reason, error): shown in a tooltip on an info icon, not in the header. */
+  readonly badgeDetail?: string;
+  /** Below the large breakpoint the list gives way to the open conversation; from there up both show. */
+  readonly narrowHidden?: boolean;
   /** The sound switch; left out, the list shows none. */
   readonly sound?: { readonly on: boolean; readonly toggle: () => void };
 }
@@ -25,6 +35,8 @@ export function LiveChatList({
   onSelect,
   badge = 'Mock · not connected',
   badgeTone = 'warning',
+  badgeDetail,
+  narrowHidden = false,
   sound,
 }: Props) {
   const [search, setSearch] = useState('');
@@ -47,7 +59,7 @@ export function LiveChatList({
   return (
     <section
       aria-label="Live chats"
-      className="flex w-80 shrink-0 flex-col overflow-hidden border-e border-stroke-1"
+      className={`${narrowHidden ? 'hidden' : 'flex'} w-full shrink-0 flex-col overflow-hidden border-e border-stroke-1 lg:flex lg:w-80`}
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-s border-b border-stroke-1 px-m">
         <h2 className="m-0 text-300 font-semibold text-foreground-1">Live Chats</h2>
@@ -63,7 +75,22 @@ export function LiveChatList({
               {sound.on ? <Volume2 size={16} aria-hidden /> : <VolumeX size={16} aria-hidden />}
             </button>
           ) : null}
-          <Badge tone={badgeTone}>{badge}</Badge>
+          <Badge tone={badgeTone}>
+            <span className="inline-flex items-center gap-xxs">
+              {badge}
+              {badgeDetail ? (
+                <Tooltip text={badgeDetail} placement="bottom">
+                  <button
+                    type="button"
+                    aria-label="Connection details"
+                    className="inline-grid size-4 cursor-pointer place-items-center rounded-medium border-0 bg-transparent p-0 text-current focus-visible:focus-ring"
+                  >
+                    <Info size={14} aria-hidden />
+                  </button>
+                </Tooltip>
+              ) : null}
+            </span>
+          </Badge>
         </div>
       </header>
       <div className="flex shrink-0 flex-col gap-s border-b border-stroke-2 p-s">

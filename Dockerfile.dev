@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+
+# Development container: the Vite dev server, so the Chat page's "Connect to platform-core (dev)" panel exists (it is
+# compiled out of the production image). Runs as the unprivileged `node` user. The GitHub Packages token comes from the
+# developer's ~/.npmrc as a BuildKit secret for the install only; it is never stored in a layer.
+FROM node:22-alpine
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml ./
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc pnpm install --frozen-lockfile
+COPY . .
+RUN chown -R node:node /app
+USER node
+EXPOSE 5173
+# The binary directly: pnpm itself would try to download its own version at run time as this user.
+CMD ["node_modules/.bin/vite", "--host", "0.0.0.0", "--port", "5173"]
+HEALTHCHECK --interval=10s --timeout=3s --retries=6 --start-period=15s CMD wget -q -O /dev/null http://127.0.0.1:5173/ || exit 1

@@ -12,7 +12,8 @@ export default defineConfig({
     // in CHAT_STAFF_ORIGINS. The Centrifugo socket is opened by the browser directly (it allows every origin).
     proxy: {
       '/chat-api': {
-        target: 'http://127.0.0.1',
+        // CHAT_API_TARGET: the gateway's address when the dev server runs in a container (docker-compose.dev.yml)
+        target: process.env.CHAT_API_TARGET ?? 'http://127.0.0.1',
         headers: { host: process.env.API_HOST ?? 'api.platform.localhost' },
         rewrite: (path) => path.replace(/^\/chat-api/, ''),
         configure: (proxy) => proxy.on('proxyReq', (request) => request.removeHeader('origin')),

@@ -1,0 +1,44 @@
+# platform-aiweb as a DEVELOPMENT container: the Vite dev server, with the Chat page's "Connect to platform-core (dev)" panel.
+# Live chat is development only and never part of the production image (docker-compose.yml).
+#
+# Prerequisite, the local platform stack (Traefik, core, Centrifugo, the `platform-local` network):
+#   node platform-local/platform.mjs start
+#
+# Start:  docker compose -f docker-compose.dev.yml up --build -d
+# URL:    http://aiweb-dev.platform.localhost
+#
+# The build needs the GitHub Packages token in your user-level ~/.npmrc (a build secret, never stored in the image;
+# another file: NPMRC_FILE). No port is published. /chat-api is proxied by the dev server to the gateway container, and
+# the browser opens the Centrifugo socket itself. The source is baked in at build: rebuild to pick up a change.
+name: platform-aiweb-dev
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      secrets:
+        - npmrc
+    container_name: platform-aiweb-dev
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # where the dev server sends /chat-api: the gateway, by its name on the shared network
+      CHAT_API_TARGET: http://platform-traefik
+    networks:
+      - platform-local
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=platform-local
+      - traefik.http.routers.platform-aiweb-dev.rule=Host(`aiweb-dev.platform.localhost`)
+      - traefik.http.routers.platform-aiweb-dev.entrypoints=web
+      - traefik.http.services.platform-aiweb-dev.loadbalancer.server.port=5173
+
+networks:
+  platform-local:
+    external: true
+
+secrets:
+  npmrc:
+    file: ${NPMRC_FILE:-${HOME:-${USERPROFILE}}/.npmrc}

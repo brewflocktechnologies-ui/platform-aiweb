@@ -23,6 +23,11 @@ services:
     mem_limit: 768m
     security_opt:
       - no-new-privileges:true
+    # Prefills the connect panel (VITE_CHAT_TENANT_ID, VITE_CHAT_WORKSPACE_ID) from your git-ignored .env.local. It is
+    # read when the container starts, never baked into the image; without the file the fields stay empty.
+    env_file:
+      - path: .env.local
+        required: false
     environment:
       # where the dev server sends /chat-api: the gateway, by its name on the shared network
       CHAT_API_TARGET: http://platform-traefik

@@ -9,7 +9,11 @@ function Page() {
   return <p>page at {useLocation().pathname}</p>;
 }
 
-function renderShell(path: string, signedIn = true) {
+function Broken(): never {
+  throw new Error('page failed');
+}
+
+function renderShell(path: string, signedIn = true, withBroken = false) {
   if (signedIn) {
     sessionStorage.setItem(
       'aiweb.session',
@@ -21,6 +25,7 @@ function renderShell(path: string, signedIn = true) {
       <AuthProvider>
         <Routes>
           <Route element={<AppShell />}>
+            {withBroken ? <Route path="/broken" element={<Broken />} /> : null}
             <Route path="*" element={<Page />} />
           </Route>
         </Routes>
@@ -135,5 +140,16 @@ describe('AppShell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+  });
+
+  it('shows an alert when the page throws, keeps the menu usable, and clears it on another page', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderShell('/broken', true, true);
+    expect(screen.getByRole('alert')).toHaveTextContent('We could not show this page.');
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    await userEvent.click(within(nav).getByRole('link', { name: 'Chat' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('page at /chat')).toBeInTheDocument();
+    log.mockRestore();
   });
 });

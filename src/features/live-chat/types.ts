@@ -6,6 +6,9 @@ export interface Attachment {
   type: string;
 }
 
+/** What the visitor's side has done with an agent message: it left (sent), reached the visitor (delivered) or was opened (read). */
+export type Receipt = 'sent' | 'delivered' | 'read';
+
 export interface Message {
   id: string;
   sender: 'agent' | 'visitor';
@@ -13,6 +16,11 @@ export interface Message {
   text: string;
   timestamp: string;
   attachments?: Attachment[];
+  /** Agent messages only; when absent (mock data) the message counts as delivered. */
+  receipt?: Receipt;
+  /** A message of this agent that core has not confirmed yet: being sent, or refused (`error` says why). */
+  delivery?: 'sending' | 'failed';
+  error?: string;
 }
 
 export type VisitorStatus = 'online' | 'offline';

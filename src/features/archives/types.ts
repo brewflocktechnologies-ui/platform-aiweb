@@ -1,4 +1,4 @@
-// Ported from the chat dashboard's archives feature. Mock data only.
+// Ported from the chat dashboard's archives feature. Mock data, except in development live mode (see coreArchive.ts).
 export interface PreChatFormData {
   name?: string;
   email?: string;
@@ -57,6 +57,9 @@ export interface ArchivedChat {
   preChatForm: PreChatFormData;
   technology: TechInfo;
   messages: ChatMessage[];
+  /** Live (platform-core) chats only: how far the transcript got, and when the chat closed, for ordering. */
+  transcript?: { state: 'idle' | 'loading' | 'ready' | 'error'; error?: string };
+  closedAtMs?: number;
   previousChatId?: string;
   nextChatId?: string;
 }

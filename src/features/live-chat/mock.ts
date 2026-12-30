@@ -1,6 +1,6 @@
 // Mock conversations. The chat dashboard receives its conversations live over Centrifugo (it ships none), so these
 // stand in for visitors who are on the site. Nothing here comes from a server.
-import type { Conversation } from './types.ts';
+import type { Attachment, Conversation, Message } from './types.ts';
 
 const QUICK = [
   'How can I help you today?',
@@ -27,16 +27,52 @@ const visitor = (
   ...v,
 });
 
+type Visitor = Parameters<typeof visitor>[0];
+
+/** One message; `agent` and `said` below fix who speaks. */
+const message = (
+  id: string,
+  sender: Message['sender'],
+  author: string,
+  text: string,
+  timestamp: string,
+  attachments?: Attachment[],
+): Message => ({ id, sender, author, text, timestamp, ...(attachments ? { attachments } : {}) });
+const agent = (id: string, text: string, timestamp: string): Message =>
+  message(id, 'agent', 'You', text, timestamp);
+const said =
+  (author: string) =>
+  (id: string, text: string, timestamp: string, attachments?: Attachment[]): Message =>
+    message(id, 'visitor', author, text, timestamp, attachments);
+
+type Chat = Pick<Conversation, 'id' | 'name' | 'title' | 'status'> &
+  Partial<Pick<Conversation, 'unread' | 'notes' | 'messages'>> & { readonly visitor: Visitor };
+
+/** A conversation with what every mock one shares: the quick and automatic replies, no notes, nothing unread. */
+const chat = ({ visitor: v, unread = 0, notes = [], messages = [], ...rest }: Chat): Conversation => ({
+  ...rest,
+  unread,
+  quickReplies: QUICK,
+  autoReplies: AUTO,
+  visitor: visitor(v),
+  notes,
+  messages,
+});
+
+const sarah = said('Sarah Jenkins');
+const marcus = said('Marcus Lee');
+const priya = said('Priya Nair');
+const daniel = said('Daniel Okafor');
+const elena = said('Elena Petrova');
+
 export const MOCK_CONVERSATIONS: Conversation[] = [
-  {
+  chat({
     id: 'live-1',
     name: 'Sarah Jenkins',
     title: 'Delivery question',
     status: 'online',
     unread: 2,
-    quickReplies: QUICK,
-    autoReplies: AUTO,
-    visitor: visitor({
+    visitor: {
       email: 'sarah.jenkins@example.com',
       phone: '+1 415 555 0134',
       location: 'San Francisco, California, United States',
@@ -47,7 +83,7 @@ export const MOCK_CONVERSATIONS: Conversation[] = [
       startedUrl: 'https://www.example.com/orders/delivery',
       chattingTime: '6 m 40 s',
       tags: ['lead'],
-    }),
+    },
     notes: [
       {
         id: 'n1',
@@ -57,94 +93,43 @@ export const MOCK_CONVERSATIONS: Conversation[] = [
       },
     ],
     messages: [
-      {
-        id: 'a1',
-        sender: 'agent',
-        author: 'You',
-        text: 'Hello! How can I help you today?',
-        timestamp: '08:09 am',
-      },
-      {
-        id: 'a2',
-        sender: 'visitor',
-        author: 'Sarah Jenkins',
-        text: 'Hi, I need to update my delivery pin code before the courier arrives.',
-        timestamp: '08:11 am',
-      },
-      {
-        id: 'a3',
-        sender: 'agent',
-        author: 'You',
-        text: 'Of course. What is the new pin code?',
-        timestamp: '08:12 am',
-      },
-      { id: 'a4', sender: 'visitor', author: 'Sarah Jenkins', text: 'It is 94107.', timestamp: '08:13 am' },
-      {
-        id: 'a5',
-        sender: 'visitor',
-        author: 'Sarah Jenkins',
-        text: 'And can the courier call me before arriving?',
-        timestamp: '08:14 am',
-      },
+      agent('a1', 'Hello! How can I help you today?', '08:09 am'),
+      sarah('a2', 'Hi, I need to update my delivery pin code before the courier arrives.', '08:11 am'),
+      agent('a3', 'Of course. What is the new pin code?', '08:12 am'),
+      sarah('a4', 'It is 94107.', '08:13 am'),
+      sarah('a5', 'And can the courier call me before arriving?', '08:14 am'),
     ],
-  },
-  {
+  }),
+  chat({
     id: 'live-2',
     name: 'Marcus Lee',
     title: 'Billing',
     status: 'online',
-    unread: 0,
-    quickReplies: QUICK,
-    autoReplies: AUTO,
-    visitor: visitor({
+    visitor: {
       email: 'marcus.lee@example.com',
       location: 'Singapore, Singapore',
       localTime: '11:42 pm local time',
       startedUrl: 'https://www.example.com/billing',
       chattingTime: '12 m 05 s',
       tags: ['billing'],
-    }),
-    notes: [],
+    },
     messages: [
-      {
-        id: 'b1',
-        sender: 'visitor',
-        author: 'Marcus Lee',
-        text: 'I was charged twice for the annual plan.',
-        timestamp: '11:30 pm',
-      },
-      {
-        id: 'b2',
-        sender: 'agent',
-        author: 'You',
-        text: 'Sorry about that, Marcus. Let me check your invoices.',
-        timestamp: '11:31 pm',
-      },
-      {
-        id: 'b3',
-        sender: 'agent',
-        author: 'You',
-        text: 'I can see the duplicate. I have started a refund; it takes 3 to 5 working days.',
-        timestamp: '11:38 pm',
-      },
-      {
-        id: 'b4',
-        sender: 'visitor',
-        author: 'Marcus Lee',
-        text: 'Great, thanks for the quick fix.',
-        timestamp: '11:41 pm',
-      },
+      marcus('b1', 'I was charged twice for the annual plan.', '11:30 pm'),
+      agent('b2', 'Sorry about that, Marcus. Let me check your invoices.', '11:31 pm'),
+      agent(
+        'b3',
+        'I can see the duplicate. I have started a refund; it takes 3 to 5 working days.',
+        '11:38 pm',
+      ),
+      marcus('b4', 'Great, thanks for the quick fix.', '11:41 pm'),
     ],
-  },
-  {
+  }),
+  chat({
     id: 'live-3',
     name: 'Priya Nair',
     title: 'Product support',
     status: 'online',
-    unread: 0,
-    quickReplies: QUICK,
-    autoReplies: AUTO,
-    visitor: visitor({
+    visitor: {
       email: 'priya.nair@example.com',
       location: 'Bengaluru, Karnataka, India',
       localTime: '09:12 pm local time',
@@ -152,69 +137,37 @@ export const MOCK_CONVERSATIONS: Conversation[] = [
       browser: 'Chrome Mobile',
       device: 'Pixel 8',
       startedUrl: 'https://www.example.com/support/charger',
-    }),
-    notes: [],
+    },
     messages: [
-      {
-        id: 'c1',
-        sender: 'visitor',
-        author: 'Priya Nair',
-        text: 'My charger shows a red light and the device does not charge.',
-        timestamp: '09:05 pm',
-      },
-      {
-        id: 'c2',
-        sender: 'agent',
-        author: 'You',
-        text: 'Please unplug it for 30 seconds and plug it into a different socket.',
-        timestamp: '09:07 pm',
-      },
-      {
-        id: 'c3',
-        sender: 'visitor',
-        author: 'Priya Nair',
-        text: 'Here is a photo of the light.',
-        timestamp: '09:10 pm',
-        attachments: [{ id: 'f1', name: 'charger-light.jpg', size: 482113, type: 'image/jpeg' }],
-      },
+      priya('c1', 'My charger shows a red light and the device does not charge.', '09:05 pm'),
+      agent('c2', 'Please unplug it for 30 seconds and plug it into a different socket.', '09:07 pm'),
+      priya('c3', 'Here is a photo of the light.', '09:10 pm', [
+        { id: 'f1', name: 'charger-light.jpg', size: 482113, type: 'image/jpeg' },
+      ]),
     ],
-  },
-  {
+  }),
+  chat({
     id: 'live-4',
     name: 'Daniel Okafor',
     title: 'Sales enquiry',
     status: 'online',
     unread: 1,
-    quickReplies: QUICK,
-    autoReplies: AUTO,
-    visitor: visitor({
+    visitor: {
       email: 'daniel.okafor@example.com',
       location: 'Lagos, Nigeria',
       localTime: '04:20 pm local time',
       startedUrl: 'https://www.example.com/enterprise',
       chattingTime: '1 m 30 s',
       tags: ['lead', 'enterprise'],
-    }),
-    notes: [],
-    messages: [
-      {
-        id: 'd1',
-        sender: 'visitor',
-        author: 'Daniel Okafor',
-        text: 'Do you offer volume pricing for a team of 80 agents?',
-        timestamp: '04:19 pm',
-      },
-    ],
-  },
-  {
+    },
+    messages: [daniel('d1', 'Do you offer volume pricing for a team of 80 agents?', '04:19 pm')],
+  }),
+  chat({
     id: 'live-5',
     name: 'Elena Petrova',
     title: 'Account access',
     status: 'offline',
-    unread: 0,
-    quickReplies: QUICK,
-    autoReplies: AUTO,
-    visitor: visitor({
+    visitor: {
       email: 'elena.petrova@example.com',
       location: 'Sofia, Bulgaria',
       localTime: '06:48 pm local time',
@@ -222,50 +175,26 @@ export const MOCK_CONVERSATIONS: Conversation[] = [
       browser: 'Firefox 132.0',
       startedUrl: 'https://www.example.com/account/login',
       chattingTime: '9 m 02 s',
-    }),
-    notes: [],
+    },
     messages: [
-      {
-        id: 'e1',
-        sender: 'visitor',
-        author: 'Elena Petrova',
-        text: 'I cannot sign in after resetting my password.',
-        timestamp: '06:30 pm',
-      },
-      {
-        id: 'e2',
-        sender: 'agent',
-        author: 'You',
-        text: 'I have sent a new reset link. Please use the latest email only.',
-        timestamp: '06:36 pm',
-      },
-      {
-        id: 'e3',
-        sender: 'visitor',
-        author: 'Elena Petrova',
-        text: 'That worked, thank you!',
-        timestamp: '06:44 pm',
-      },
+      elena('e1', 'I cannot sign in after resetting my password.', '06:30 pm'),
+      agent('e2', 'I have sent a new reset link. Please use the latest email only.', '06:36 pm'),
+      elena('e3', 'That worked, thank you!', '06:44 pm'),
     ],
-  },
-  {
+  }),
+  chat({
     id: 'live-6',
     name: 'Tom Becker',
     title: 'New visitor',
     status: 'offline',
-    unread: 0,
-    quickReplies: QUICK,
-    autoReplies: AUTO,
-    visitor: visitor({
+    visitor: {
       email: 'tom.becker@example.com',
       location: 'Hamburg, Germany',
       localTime: '05:05 pm local time',
       startedUrl: 'https://www.example.com/',
       chattingTime: '0 m 20 s',
-    }),
-    notes: [],
-    messages: [],
-  },
+    },
+  }),
 ];
 
 /** Canned responses the agent can insert into the composer (same texts as the archives details panel). */

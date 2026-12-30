@@ -10,6 +10,8 @@ import {
   type SidebarSection,
 } from '@brewflocktechnologies-ui/react-components';
 import logo from '../assets/images/brewflock-logo.png';
+import { CoreSessionsProvider } from '../features/live-chat/core/CoreSessions.tsx';
+import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { useAuth } from '../auth.tsx';
 import { IconLogout, IconNavChannels, IconNavTenants, IconThemeMoon, IconThemeSun } from '../icons.tsx';
 import { setMode, useMode } from '../theme.ts';
@@ -110,7 +112,13 @@ export function AppShell() {
           />
         }
       >
-        <Outlet />
+        {/* Keyed by page: leaving a failed page by the menu clears the error */}
+        {/* Above the keyed boundary: a dev connection to platform-core outlives going to another page */}
+        <CoreSessionsProvider>
+          <ErrorBoundary key={pathname} what="this page">
+            <Outlet />
+          </ErrorBoundary>
+        </CoreSessionsProvider>
       </DashboardLayout>
       <Toaster label="Notifications" closeLabel="Dismiss" />
     </ToastProvider>

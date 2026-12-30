@@ -1,6 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
 import {
-  Avatar,
   Badge,
   Button,
   Card,
@@ -8,14 +6,11 @@ import {
   DetailsPanel,
   DetailsRow,
   DetailsSection,
-  SearchField,
-  Textarea,
-  useToast,
   type DetailsPanelTab,
 } from '@brewflocktechnologies-ui/react-components';
-import { ChevronRight, X } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { detailsTabs, type DetailsTab } from '../archives/ArchivesDetails.tsx';
-import { CANNED_RESPONSES } from './mock.ts';
+import { CannedResponses, InternalNotes, PersonHeader } from '../archives/DetailsParts.tsx';
 import type { Conversation } from './types.ts';
 
 interface TabProps {
@@ -27,13 +22,7 @@ function InfoTab({ conversation }: TabProps) {
   return (
     <>
       <DetailsSection title="General info">
-        <div className="flex items-center gap-s pb-s">
-          <Avatar name={conversation.name} presence={conversation.status} />
-          <div className="min-w-0">
-            <p className="m-0 truncate font-semibold text-foreground-1">{conversation.name}</p>
-            <p className="m-0 truncate text-foreground-3">{visitor.email}</p>
-          </div>
-        </div>
+        <PersonHeader name={conversation.name} email={visitor.email} presence={conversation.status} />
         <DetailsList>
           {visitor.phone ? <DetailsRow label="Phone" value={visitor.phone} /> : null}
           <DetailsRow label="Local time" value={visitor.localTime} />
@@ -77,89 +66,32 @@ function NotesTab({
   readonly onAddNote: (text: string) => void;
   readonly onInsert: (text: string) => void;
 }) {
-  const toast = useToast();
-  const [text, setText] = useState('');
-  const [canned, setCanned] = useState('');
-  const responses = useMemo(
-    () =>
-      CANNED_RESPONSES.filter((c) =>
-        `${c.title} ${c.text}`.toLowerCase().includes(canned.trim().toLowerCase()),
-      ),
-    [canned],
-  );
-
-  function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!text.trim()) return;
-    onAddNote(text);
-    setText('');
-    toast.show({ title: 'Note added successfully', tone: 'success' });
-  }
-
   return (
     <>
-      <DetailsSection title="Internal notes" action={<Badge>{conversation.notes.length}</Badge>}>
-        <form onSubmit={add} className="flex flex-col gap-s pb-s">
-          <Textarea
-            label="Add a note"
-            hideLabel
-            placeholder="Leave a private note about this chat..."
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <div className="flex justify-end">
-            <Button size="small" variant="primary" type="submit" disabled={!text.trim()}>
-              Add note
-            </Button>
-          </div>
-        </form>
-        {conversation.notes.length === 0 ? (
-          <p className="m-0 text-foreground-3">No notes recorded yet.</p>
-        ) : (
-          <ul className="m-0 flex list-none flex-col gap-s p-0">
-            {conversation.notes.map((note) => (
-              <li key={note.id} className="rounded-medium border border-stroke-2 bg-background-2 p-s">
-                <p className="m-0 text-foreground-1">{note.text}</p>
-                <p className="m-0 mt-xxs text-foreground-3">
-                  {note.author} · {note.createdAt}
-                </p>
-              </li>
-            ))}
-          </ul>
+      <InternalNotes
+        notes={conversation.notes}
+        placeholder="Leave a private note about this chat..."
+        empty="No notes recorded yet."
+        onAdd={onAddNote}
+      />
+      <CannedResponses
+        renderItem={(c) => (
+          <li key={c.title} className="flex flex-col gap-xs rounded-medium border border-stroke-2 p-s">
+            <p className="m-0 font-semibold text-foreground-1">{c.title}</p>
+            <p className="m-0 text-foreground-2">{c.text}</p>
+            <div className="flex justify-end">
+              <Button
+                size="small"
+                onClick={() => onInsert(c.text)}
+                aria-label={`Insert ${c.title} into composer`}
+              >
+                Insert
+              </Button>
+            </div>
+          </li>
         )}
-      </DetailsSection>
-      <DetailsSection title="Canned responses">
-        <div className="flex flex-col gap-s">
-          <SearchField
-            label="Search canned responses"
-            hideLabel
-            placeholder="Search canned responses..."
-            value={canned}
-            onValueChange={setCanned}
-            onClear={() => setCanned('')}
-            clearLabel="Clear search"
-            clearIcon={<X size={14} aria-hidden />}
-          />
-          <ul className="m-0 flex list-none flex-col gap-xs p-0">
-            {responses.map((c) => (
-              <li key={c.title} className="flex flex-col gap-xs rounded-medium border border-stroke-2 p-s">
-                <p className="m-0 font-semibold text-foreground-1">{c.title}</p>
-                <p className="m-0 text-foreground-2">{c.text}</p>
-                <div className="flex justify-end">
-                  <Button
-                    size="small"
-                    onClick={() => onInsert(c.text)}
-                    aria-label={`Insert ${c.title} into composer`}
-                  >
-                    Insert
-                  </Button>
-                </div>
-              </li>
-            ))}
-            {responses.length === 0 ? <li className="text-foreground-3">No matching responses.</li> : null}
-          </ul>
-        </div>
-      </DetailsSection>
+        noMatch={<p className="m-0 text-foreground-3">No matching responses.</p>}
+      />
     </>
   );
 }

@@ -73,4 +73,94 @@ describe('ArchivesList', () => {
     setup('x', []);
     expect(screen.getByText('No archived chats match your filter.')).toBeInTheDocument();
   });
+
+  describe('live (platform-core) mode', () => {
+    const live = (over: Partial<NonNullable<React.ComponentProps<typeof ArchivesList>['live']>> = {}) => ({
+      loading: false,
+      error: '',
+      hasMore: false,
+      onLoadMore: vi.fn(),
+      onRefresh: vi.fn(),
+      ...over,
+    });
+    const show = (
+      l: ReturnType<typeof live>,
+      chats: typeof MOCK_ARCHIVED_CHATS = MOCK_ARCHIVED_CHATS,
+      total = chats.length,
+    ) =>
+      render(
+        <ArchivesList chats={chats} selectedId="chat-5" onSelect={vi.fn()} totalCount={total} live={l} />,
+      );
+
+    it('says how many are loaded, with a plus when there are more', () => {
+      const { unmount } = show(live({ hasMore: true }), MOCK_ARCHIVED_CHATS, 20);
+      expect(screen.getByText('20+ chats loaded')).toBeInTheDocument();
+      unmount();
+      show(live(), MOCK_ARCHIVED_CHATS, 1234);
+      expect(screen.getByText('1,234 chats loaded')).toBeInTheDocument();
+    });
+
+    it('offers no tag filter, and says the search covers what is loaded', () => {
+      show(live());
+      expect(screen.queryByRole('button', { name: 'Add filter' })).not.toBeInTheDocument();
+      expect(screen.getByText('Searches the chats loaded so far.')).toBeInTheDocument();
+    });
+
+    it('refreshes from the header button, which is disabled while loading', async () => {
+      const l = live();
+      const { unmount } = show(l);
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh archive' }));
+      expect(l.onRefresh).toHaveBeenCalledTimes(1);
+      unmount();
+      show(live({ loading: true }));
+      expect(screen.getByRole('button', { name: 'Refresh archive' })).toBeDisabled();
+    });
+
+    it('loads more when there are more, and not while loading or after an error', async () => {
+      const l = live({ hasMore: true });
+      const { unmount } = show(l);
+      await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      expect(l.onLoadMore).toHaveBeenCalledTimes(1);
+      unmount();
+      const loading = show(live({ hasMore: true, loading: true }));
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      loading.unmount();
+      show(live({ hasMore: true, error: 'boom' }));
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    });
+
+    it('shows no Load more when there is nothing more', () => {
+      show(live());
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    });
+
+    it('shows an error with a Retry that refreshes', async () => {
+      const l = live({ error: 'No answer from platform-core: is the stack running?' });
+      show(l);
+      expect(screen.getByRole('alert')).toHaveTextContent('No answer from platform-core');
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(l.onRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('says there are no closed chats yet, not that a filter hides them', () => {
+      show(live(), []);
+      expect(screen.getByText(/No closed chats yet/)).toBeInTheDocument();
+    });
+
+    it('says nothing matches when chats are loaded but the search finds none, or after an error', async () => {
+      const { unmount } = show(live());
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search in archives' }), 'xyz-no-match');
+      expect(screen.getByText('No archived chats match your filter.')).toBeInTheDocument();
+      unmount();
+      show(live({ error: 'boom' }), []);
+      expect(screen.getByText('No archived chats match your filter.')).toBeInTheDocument();
+    });
+
+    it('does not say the list is empty while it is loading', () => {
+      show(live({ loading: true }), []);
+      expect(screen.queryByText(/No closed chats yet/)).not.toBeInTheDocument();
+      expect(screen.queryByText('No archived chats match your filter.')).not.toBeInTheDocument();
+    });
+  });
 });

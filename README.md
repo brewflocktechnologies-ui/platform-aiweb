@@ -36,6 +36,16 @@ change. The Centrifugo socket is opened by the browser directly. Inactive in pro
 The `@brewflocktechnologies-ui` packages come from GitHub Packages. The registry line and a read token belong in your
 user-level `~/.npmrc`, never in this repository.
 
+## Docker
+
+The production build (mock data; the live chat exists only in `pnpm dev`) runs as a container behind the platform's gateway, after `node platform-local/platform.mjs start`:
+
+```powershell
+docker compose up --build -d
+```
+
+Open `http://aiweb.platform.localhost`. nginx serves `dist/` as an unprivileged user on port 8080; no port is published, Traefik is the only way in. The build installs the GitHub Packages libraries with your user-level `~/.npmrc`, passed as a build secret and never stored in an image (another file: `NPMRC_FILE`). `VITE_BFF_BASE` is a build argument.
+
 ## Structure
 
 | Folder                  | Holds                                                                       |

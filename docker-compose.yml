@@ -1,0 +1,47 @@
+# platform-aiweb as a container behind the shared local gateway.
+#
+# Prerequisite, the local platform stack (Traefik and the `platform-local` network):
+#   node platform-local/platform.mjs start
+#
+# Start:  docker compose up --build -d
+# URL:    http://aiweb.platform.localhost
+#
+# The build needs the GitHub Packages token that is in your user-level ~/.npmrc. It is passed as a build secret (never
+# stored in the image). Another file: set NPMRC_FILE. No port is published: the gateway is the only way in.
+# This is the production build: mock data, no live chat (that exists only in `pnpm dev`).
+name: platform-aiweb
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_BFF_BASE: ${VITE_BFF_BASE:-}
+      secrets:
+        - npmrc
+    container_name: platform-aiweb
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - platform-local
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=platform-local
+      - traefik.http.routers.platform-aiweb.rule=Host(`aiweb.platform.localhost`)
+      - traefik.http.routers.platform-aiweb.entrypoints=web
+      - traefik.http.services.platform-aiweb.loadbalancer.server.port=8080
+      - traefik.http.services.platform-aiweb.loadbalancer.healthcheck.path=/healthz
+      - traefik.http.services.platform-aiweb.loadbalancer.healthcheck.interval=10s
+
+networks:
+  platform-local:
+    external: true
+
+secrets:
+  npmrc:
+    file: ${NPMRC_FILE:-${HOME:-${USERPROFILE}}/.npmrc}
